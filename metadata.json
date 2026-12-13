@@ -1,0 +1,6 @@
+{
+  "name": "Suivi Production & KPI - Cutting & Tapring",
+  "description": "Application industrielle de saisie de production et tableau de bord KPI pour les opérations Cutting 12cm et Tapring avec gestion des poids unitaires par size et structure Google Sheets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
