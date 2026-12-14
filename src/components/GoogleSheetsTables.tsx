@@ -65,7 +65,13 @@ interface GoogleSheetsTablesProps {
   onDeleteCutting: (id: string) => void;
   onDeleteTapring: (id: string) => void;
   onDeleteShrinking: (id: string) => void;
-  onAddOperateur?: (name: string, matricule?: string, poste?: string) => void;
+  onAddOperateur?: (
+    name: string,
+    matricule?: string,
+    poste?: string,
+    statut?: 'Actif' | 'Inactif'
+  ) => void;
+  onUpdateOperateurStatut?: (idOrNom: string, statut: 'Actif' | 'Inactif') => void;
   onDeleteOperateur?: (id: string) => void;
   onAddTypeCutt?: (name: string, description?: string, calibres?: string) => void;
   onDeleteTypeCutt?: (id: string) => void;
@@ -98,6 +104,7 @@ export function GoogleSheetsTables({
   onDeleteTapring,
   onDeleteShrinking,
   onAddOperateur,
+  onUpdateOperateurStatut,
   onDeleteOperateur,
   onAddTypeCutt,
   onDeleteTypeCutt,
@@ -209,6 +216,7 @@ export function GoogleSheetsTables({
   const [newOpNom, setNewOpNom] = useState<string>('');
   const [newOpMatricule, setNewOpMatricule] = useState<string>('');
   const [newOpPoste, setNewOpPoste] = useState<string>('Opérateur Production');
+  const [newOpStatut, setNewOpStatut] = useState<'Actif' | 'Inactif'>('Actif');
 
   const [isAddingType, setIsAddingType] = useState<boolean>(false);
   const [newTypeNom, setNewTypeNom] = useState<string>('');
@@ -1478,16 +1486,21 @@ export function GoogleSheetsTables({
             {/* Table 1: Operateurs */}
             <div className="bg-slate-900 border border-slate-800/90 rounded-xl overflow-hidden shadow-md shadow-black/25 flex flex-col">
               <div className="p-4 bg-gradient-to-r from-amber-950/40 via-slate-900 to-slate-900 border-b border-slate-800 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <User className="w-4 h-4 text-amber-400" />
                   <span className="font-extrabold text-sm text-slate-100">
                     Onglet <code className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-amber-300 font-mono">Operateurs</code> ({currentOps.length} opérateurs)
                   </span>
+                  {currentOps.some((o) => o.statut === 'Inactif') && (
+                    <span className="text-[11px] font-semibold text-rose-300">
+                      • {currentOps.filter((o) => o.statut === 'Inactif').length} inactif(s) masqué(s) à la saisie
+                    </span>
+                  )}
                 </div>
                 <button
                   type="button"
                   onClick={() => setIsAddingOp(!isAddingOp)}
-                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-amber-200 bg-amber-500/15 hover:bg-amber-500/25 rounded-lg transition-colors border border-amber-500/35"
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-amber-200 bg-amber-500/15 hover:bg-amber-500/25 rounded-lg transition-colors border border-amber-500/35 shrink-0"
                 >
                   <Plus className="w-3 h-3" />
                   <span>{isAddingOp ? 'Fermer' : 'Ajouter'}</span>
@@ -1498,7 +1511,7 @@ export function GoogleSheetsTables({
               {isAddingOp && (
                 <div className="p-4 bg-amber-950/25 border-b border-amber-500/25 space-y-3">
                   <span className="text-xs font-bold text-amber-200 block">Nouvel Opérateur d'atelier</span>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                     <input
                       type="text"
                       placeholder="Nom complet (ex: Ahmed Rami)"
@@ -1520,6 +1533,23 @@ export function GoogleSheetsTables({
                       onChange={(e) => setNewOpPoste(e.target.value)}
                       className="px-3 py-1.5 text-xs bg-slate-950 border border-slate-700/80 text-slate-100 placeholder:text-slate-500 rounded-lg focus:ring-1 focus:ring-amber-500 outline-none"
                     />
+                    <select
+                      aria-label="Statut du nouvel opérateur"
+                      value={newOpStatut}
+                      onChange={(e) => setNewOpStatut(e.target.value as 'Actif' | 'Inactif')}
+                      className={`px-3 py-1.5 text-xs font-bold rounded-lg border outline-none cursor-pointer [color-scheme:dark] ${
+                        newOpStatut === 'Inactif'
+                          ? 'bg-rose-500/20 text-rose-300 border-rose-500/50 focus:ring-1 focus:ring-rose-500'
+                          : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 focus:ring-1 focus:ring-emerald-500'
+                      }`}
+                    >
+                      <option value="Actif" className="bg-slate-950 text-emerald-300 font-bold">
+                        Actif
+                      </option>
+                      <option value="Inactif" className="bg-slate-950 text-rose-400 font-bold">
+                        Inactif
+                      </option>
+                    </select>
                   </div>
                   <div className="flex justify-end gap-2">
                     <button
@@ -1527,10 +1557,16 @@ export function GoogleSheetsTables({
                       onClick={() => {
                         if (!newOpNom.trim()) return;
                         if (onAddOperateur) {
-                          onAddOperateur(newOpNom.trim(), newOpMatricule.trim() || undefined, newOpPoste.trim() || undefined);
+                          onAddOperateur(
+                            newOpNom.trim(),
+                            newOpMatricule.trim() || undefined,
+                            newOpPoste.trim() || undefined,
+                            newOpStatut
+                          );
                         }
                         setNewOpNom('');
                         setNewOpMatricule('');
+                        setNewOpStatut('Actif');
                         setIsAddingOp(false);
                       }}
                       className="px-3 py-1.5 text-xs font-bold bg-amber-600 text-white rounded-lg hover:bg-amber-500 transition-colors"
@@ -1553,34 +1589,64 @@ export function GoogleSheetsTables({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/80 bg-slate-900">
-                    {currentOps.map((op) => (
-                      <tr key={op.id} className="hover:bg-amber-500/5 transition-colors">
-                        <td className="py-2.5 px-3 font-bold text-slate-100">{op.nom}</td>
-                        <td className="py-2.5 px-3 font-mono text-slate-400">{op.matricule || '-'}</td>
-                        <td className="py-2.5 px-3 text-slate-300">{op.poste || '-'}</td>
-                        <td className="py-2.5 px-3 text-center">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            op.statut === 'Inactif'
-                              ? 'bg-slate-800 text-slate-400 border border-slate-700'
-                              : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                          }`}>
-                            {op.statut || 'Actif'}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-right">
-                          {onDeleteOperateur && (
-                            <button
-                              type="button"
-                              onClick={() => onDeleteOperateur(op.id)}
-                              className="text-slate-500 hover:text-rose-400 p-1 rounded transition-colors"
-                              title="Supprimer cet opérateur"
+                    {currentOps.map((op) => {
+                      const isInactive = op.statut === 'Inactif';
+                      return (
+                        <tr
+                          key={op.id}
+                          className={`transition-colors ${
+                            isInactive
+                              ? 'bg-rose-950/15 hover:bg-rose-950/25'
+                              : 'hover:bg-amber-500/5'
+                          }`}
+                        >
+                          <td className={`py-2.5 px-3 font-bold ${isInactive ? 'text-slate-400' : 'text-slate-100'}`}>
+                            {op.nom}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-slate-400">{op.matricule || '-'}</td>
+                          <td className={`py-2.5 px-3 ${isInactive ? 'text-slate-400' : 'text-slate-300'}`}>
+                            {op.poste || '-'}
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            <select
+                              aria-label={`Statut de ${op.nom}`}
+                              value={isInactive ? 'Inactif' : 'Actif'}
+                              onChange={(e) =>
+                                onUpdateOperateurStatut?.(
+                                  op.id || op.nom,
+                                  e.target.value as 'Actif' | 'Inactif'
+                                )
+                              }
+                              disabled={!onUpdateOperateurStatut}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-bold border outline-none cursor-pointer transition-colors [color-scheme:dark] ${
+                                isInactive
+                                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/50 hover:bg-rose-500/30 focus:ring-2 focus:ring-rose-500/35'
+                                  : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25 focus:ring-2 focus:ring-emerald-500/35'
+                              }`}
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                              <option value="Actif" className="bg-slate-950 text-emerald-300 font-bold">
+                                Actif
+                              </option>
+                              <option value="Inactif" className="bg-slate-950 text-rose-400 font-bold">
+                                Inactif
+                              </option>
+                            </select>
+                          </td>
+                          <td className="py-2.5 px-3 text-right">
+                            {onDeleteOperateur && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteOperateur(op.id)}
+                                className="text-slate-500 hover:text-rose-400 p-1 rounded transition-colors"
+                                title="Supprimer cet opérateur"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

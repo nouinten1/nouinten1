@@ -350,7 +350,12 @@ export function getOperateurs(): string[] {
   );
 }
 
-export function addOperateur(name: string, matricule?: string, poste?: string): string[] {
+export function addOperateur(
+  name: string,
+  matricule?: string,
+  poste?: string,
+  statut: 'Actif' | 'Inactif' = 'Actif'
+): string[] {
   const trimmed = name.trim();
   if (!trimmed || isCombinedOperatorTeam(trimmed)) return getOperateurs();
 
@@ -362,7 +367,7 @@ export function addOperateur(name: string, matricule?: string, poste?: string): 
     updatedDetailed = [...detailed];
     updatedDetailed[existingIdx] = {
       ...updatedDetailed[existingIdx],
-      statut: 'Actif',
+      statut,
       matricule: matricule || updatedDetailed[existingIdx].matricule,
       poste: poste || updatedDetailed[existingIdx].poste,
     };
@@ -372,13 +377,30 @@ export function addOperateur(name: string, matricule?: string, poste?: string): 
       nom: trimmed,
       matricule: matricule || `OP-${detailed.length + 101}`,
       poste: poste || 'Opérateur Production',
-      statut: 'Actif',
+      statut,
     };
     updatedDetailed = [...detailed, newOp];
   }
 
   saveOperateursDetailed(updatedDetailed);
   return updatedDetailed.filter((o) => o.statut !== 'Inactif').map((o) => o.nom);
+}
+
+export function updateOperateurStatut(
+  idOrNom: string,
+  statut: 'Actif' | 'Inactif'
+): OperateurRecord[] {
+  const target = String(idOrNom || '').trim();
+  const detailed = getOperateursDetailed();
+  if (!target) return detailed;
+
+  const updated = detailed.map((o) =>
+    o.id === target || o.nom.toLowerCase() === target.toLowerCase()
+      ? { ...o, statut }
+      : o
+  );
+  saveOperateursDetailed(updated);
+  return updated;
 }
 
 export function deleteOperateur(idOrNom: string): OperateurRecord[] {
@@ -1948,6 +1970,67 @@ export async function syncOperateurToGoogleSheetWebhook(
   };
 }
 
+// Mise à jour du statut (Actif / Inactif) d'un opérateur vers Google Sheets
+export async function syncOperateurStatutToGoogleSheetWebhook(
+  operateur: OperateurRecord,
+  allOperateurs: OperateurRecord[],
+  webhookUrl: string,
+  sheetName?: string
+): Promise<{ success: boolean; message?: string }> {
+  if (!webhookUrl || !webhookUrl.startsWith('http')) {
+    return { success: false, message: 'URL Webhook manquante ou invalide' };
+  }
+  if (webhookUrl.includes('/dev')) {
+    return {
+      success: false,
+      message: "URL Webhook /dev non prise en charge. Utilisez l'URL de déploiement /exec.",
+    };
+  }
+
+  const targetSheetName = sheetName || 'Operateurs';
+  const payload = {
+    action: 'UPDATE_OPERATEUR_STATUT',
+    sheetName: targetSheetName,
+    timestamp: new Date().toISOString(),
+    operateur,
+  };
+
+  const res = await sendProxyRequest(webhookUrl, 'POST', payload);
+  // Si l'Apps Script déployé est une version antérieure (qui ignore UPDATE_OPERATEUR_STATUT),
+  // basculer sur SETUP_ALL_SHEETS avec uniquement la table Operateurs pour persister le statut.
+  if (
+    res.success &&
+    typeof res.data === 'object' &&
+    res.data !== null &&
+    res.data.action !== 'UPDATE_OPERATEUR_STATUT' &&
+    allOperateurs.length > 0
+  ) {
+    const fallbackRes = await sendProxyRequest(webhookUrl, 'POST', {
+      action: 'SETUP_ALL_SHEETS',
+      timestamp: new Date().toISOString(),
+      sheetNames: { operateurs: targetSheetName },
+      operateurs: allOperateurs,
+    });
+    return {
+      success: fallbackRes.success,
+      message:
+        fallbackRes.message ||
+        (fallbackRes.success
+          ? `Statut de ${operateur.nom} (${operateur.statut || 'Actif'}) synchronisé avec Google Sheets`
+          : 'Échec de synchronisation du statut'),
+    };
+  }
+
+  return {
+    success: res.success,
+    message:
+      res.message ||
+      (res.success
+        ? `Statut de ${operateur.nom} (${operateur.statut || 'Actif'}) synchronisé avec Google Sheets`
+        : 'Échec de synchronisation'),
+  };
+}
+
 // Envoi d'un nouveau type de coupe vers la feuille Google Sheets
 export async function syncTypeCuttToGoogleSheetWebhook(
   typeCutt: TypeCuttRecord,
@@ -3435,8 +3518,8 @@ export async function syncFromGoogleSheet(config: LinkedSheetConfig): Promise<{
             parametres: syncedParams,
             operateursRecords: syncedOps,
             cuttTypesRecords: syncedTypes,
-            operateursNames: syncedOps.map((o) => o.nom),
-            cuttTypesNames: syncedTypes.map((t) => t.nom),
+            operateursNames: syncedOps.filter((o) => o.statut !== 'Inactif').map((o) => o.nom),
+            cuttTypesNames: syncedTypes.filter((t) => t.statut !== 'Inactif').map((t) => t.nom),
             detectedSheetNames: {
               cutting: cuttingSheetDetected,
               tapring: tapringSheetDetected,
@@ -3562,8 +3645,8 @@ export async function syncFromGoogleSheet(config: LinkedSheetConfig): Promise<{
         parametres: syncedParams,
         operateursRecords: syncedOps,
         cuttTypesRecords: syncedTypes,
-        operateursNames: syncedOps ? syncedOps.map((o) => o.nom) : undefined,
-        cuttTypesNames: syncedTypes ? syncedTypes.map((t) => t.nom) : undefined,
+        operateursNames: syncedOps ? syncedOps.filter((o) => o.statut !== 'Inactif').map((o) => o.nom) : undefined,
+        cuttTypesNames: syncedTypes ? syncedTypes.filter((t) => t.statut !== 'Inactif').map((t) => t.nom) : undefined,
         detectedSheetNames: {
           cutting: cuttRes.matched ? cuttRes.usedName : config.sheetNameCutting,
           tapring: tapRes.matched ? tapRes.usedName : config.sheetNameTapring,
@@ -3834,6 +3917,7 @@ function doGet(e) {
     var result = {
       status: 'success',
       timestamp: new Date().toISOString(),
+      spreadsheetId: ss.getId(),
       spreadsheetTitle: ss.getName(),
       allSheetsInWorkbook: sheetNamesList,
       cuttingSheetFound: Boolean(cuttingSheet),
@@ -4526,12 +4610,59 @@ function doPost(e) {
       }
     }
 
-    // 5. Ajout ou suppression d'un Opérateur
+    // 5. Ajout, modification de statut ou suppression d'un Opérateur
     else if (data.action === 'ADD_OPERATEUR') {
       var op = data.operateur;
       if (op && op.nom) {
-        checkAndAddOperateurToSheet(ss, op.nom, op.matricule, op.poste);
+        checkAndAddOperateurToSheet(ss, op.nom, op.matricule, op.poste, op.statut);
       }
+    }
+    else if (data.action === 'UPDATE_OPERATEUR_STATUT') {
+      var opStatut = data.operateur || {};
+      var targetStatut = String(opStatut.statut || '').toLowerCase().indexOf('inact') !== -1 ? 'Inactif' : 'Actif';
+      var opSheetSt = findSheetSmart(ss, data.sheetName || '${sheetOperateurs}', ['operateurs', 'operateur', 'personnel', 'equipe'], ['nom', 'matricule']) || ss.insertSheet(data.sheetName || '${sheetOperateurs}');
+      if (opSheetSt.getLastRow() === 0) {
+        opSheetSt.appendRow(['ID', 'Nom_Operateur', 'Matricule', 'Poste_Role', 'Statut']);
+        opSheetSt.getRange(1, 1, 1, 5).setFontWeight('bold').setBackground('#FEF3C7');
+      }
+      var stVals = opSheetSt.getDataRange().getValues();
+      var stHeaders = stVals[0] || [];
+      var stColIdx = -1;
+      for (var shi = 0; shi < stHeaders.length; shi++) {
+        var nh = String(stHeaders[shi] || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (nh.indexOf('statut') !== -1 || nh.indexOf('actif') !== -1 || nh.indexOf('etat') !== -1) {
+          stColIdx = shi;
+          break;
+        }
+      }
+      if (stColIdx === -1) {
+        stColIdx = stHeaders.length;
+        opSheetSt.getRange(1, stColIdx + 1).setValue('Statut').setFontWeight('bold').setBackground('#FEF3C7');
+      }
+      var updatedRow = false;
+      for (var si = 1; si < stVals.length; si++) {
+        var rowStId = String(stVals[si][0] || '').trim();
+        var rowStNom = String(stVals[si][1] || '').trim().toLowerCase();
+        if ((opStatut.id && rowStId === String(opStatut.id).trim()) || (opStatut.nom && rowStNom === String(opStatut.nom).trim().toLowerCase())) {
+          opSheetSt.getRange(si + 1, stColIdx + 1).setValue(targetStatut);
+          updatedRow = true;
+          break;
+        }
+      }
+      if (!updatedRow && opStatut.nom) {
+        opSheetSt.appendRow([
+          opStatut.id || ('op-' + new Date().getTime()),
+          opStatut.nom,
+          opStatut.matricule || ('OP-' + (stVals.length + 100)),
+          opStatut.poste || 'Opérateur Production',
+          targetStatut
+        ]);
+      }
+      return ContentService.createTextOutput(JSON.stringify({
+        status: 'success',
+        action: 'UPDATE_OPERATEUR_STATUT',
+        statut: targetStatut
+      })).setMimeType(ContentService.MimeType.JSON);
     }
     else if (data.action === 'DELETE_OPERATEUR') {
       var opDel = data.operateur || {};
@@ -4593,7 +4724,7 @@ function doPost(e) {
 }
 
 // Fonction interne d'enregistrement automatique d'un opérateur dans l'onglet Opérateurs
-function checkAndAddOperateurToSheet(ss, nomOperateur, matricule, poste) {
+function checkAndAddOperateurToSheet(ss, nomOperateur, matricule, poste, statut) {
   if (!nomOperateur) return;
   var parts = String(nomOperateur)
     .split(/\\s*(?:\\/|\\+|,|;|\\||&)\\s*/g)
@@ -4624,12 +4755,13 @@ function checkAndAddOperateurToSheet(ss, nomOperateur, matricule, poste) {
   }
 
   if (!exists) {
+    var safeStatut = String(statut || '').toLowerCase().indexOf('inact') !== -1 ? 'Inactif' : 'Actif';
     sheet.appendRow([
       'op-' + new Date().getTime(),
       singleNom,
       matricule || ('OP-' + (values.length + 100)),
       poste || 'Opérateur Production',
-      'Actif'
+      safeStatut
     ]);
   }
 }

@@ -308,7 +308,78 @@ function sanitizeSheetConfigPayload(raw: any): PersistedSheetConfig | null {
   };
 }
 
-function loadPersistedSheetConfig(): PersistedSheetConfig | null {
+function extractSpreadsheetIdFromEnv(raw: string): string {
+  const clean = raw.trim().replace(/^["']+|["']+$/g, '');
+  if (!clean) return '';
+  const match = clean.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  if (match && match[1]) return match[1];
+  return clean;
+}
+
+function normalizeWebhookUrlFromEnv(raw: string): string | undefined {
+  const clean = raw.trim().replace(/^["']+|["']+$/g, '');
+  if (!clean) return undefined;
+  if (/^[a-zA-Z0-9_-]{16,180}$/.test(clean)) {
+    return `https://script.google.com/macros/s/${clean}/exec`;
+  }
+  if (isValidHttpUrl(clean)) {
+    return clean;
+  }
+  return undefined;
+}
+
+function loadEnvSheetConfig(): Partial<PersistedSheetConfig> | null {
+  const rawSheet =
+    process.env.GOOGLE_SHEET_ID ||
+    process.env.GOOGLE_SHEET_URL ||
+    process.env.VITE_GOOGLE_SHEET_ID ||
+    '';
+  const rawWebhook =
+    process.env.GOOGLE_APPS_SCRIPT_WEBHOOK_URL ||
+    process.env.GOOGLE_WEBHOOK_URL ||
+    process.env.APPS_SCRIPT_WEBHOOK_URL ||
+    '';
+
+  const spreadsheetId = extractSpreadsheetIdFromEnv(rawSheet);
+  const webhookUrl = normalizeWebhookUrlFromEnv(rawWebhook);
+
+  if (!spreadsheetId && !webhookUrl) return null;
+
+  const partial: Partial<PersistedSheetConfig> = {};
+  if (spreadsheetId) {
+    partial.spreadsheetId = spreadsheetId;
+    partial.spreadsheetUrl =
+      rawSheet.trim().startsWith('http') && isValidHttpUrl(rawSheet.trim())
+        ? rawSheet.trim()
+        : `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/edit`;
+    partial.isConnected = true;
+    partial.autoSyncEnabled = true;
+  }
+  if (webhookUrl) {
+    partial.webhookUrl = webhookUrl;
+  }
+  if (process.env.GOOGLE_SHEET_CUTTING?.trim()) {
+    partial.sheetNameCutting = process.env.GOOGLE_SHEET_CUTTING.trim().slice(0, 100);
+  }
+  if (process.env.GOOGLE_SHEET_TAPRING?.trim()) {
+    partial.sheetNameTapring = process.env.GOOGLE_SHEET_TAPRING.trim().slice(0, 100);
+  }
+  if (process.env.GOOGLE_SHEET_SHRINKING?.trim()) {
+    partial.sheetNameShrinking = process.env.GOOGLE_SHEET_SHRINKING.trim().slice(0, 100);
+  }
+  if (process.env.GOOGLE_SHEET_PARAMS?.trim()) {
+    partial.sheetNameParams = process.env.GOOGLE_SHEET_PARAMS.trim().slice(0, 100);
+  }
+  if (process.env.GOOGLE_SHEET_OPERATEURS?.trim()) {
+    partial.sheetNameOperateurs = process.env.GOOGLE_SHEET_OPERATEURS.trim().slice(0, 100);
+  }
+  if (process.env.GOOGLE_SHEET_TYPES_CUTT?.trim()) {
+    partial.sheetNameTypesCutt = process.env.GOOGLE_SHEET_TYPES_CUTT.trim().slice(0, 100);
+  }
+  return partial;
+}
+
+function loadFileOrMemorySheetConfig(): PersistedSheetConfig | null {
   if (cachedSheetConfig) return cachedSheetConfig;
   try {
     if (fs.existsSync(SHEET_CONFIG_FILE)) {
@@ -323,6 +394,39 @@ function loadPersistedSheetConfig(): PersistedSheetConfig | null {
     // Ignore read errors
   }
   return null;
+}
+
+function loadPersistedSheetConfigWithMeta(): {
+  config: PersistedSheetConfig | null;
+  source: 'env' | 'file' | 'none';
+} {
+  const fileOrMem = loadFileOrMemorySheetConfig();
+  const envCfg = loadEnvSheetConfig();
+
+  if (envCfg && envCfg.spreadsheetId) {
+    const merged = sanitizeSheetConfigPayload({
+      ...(fileOrMem || {}),
+      ...envCfg,
+      webhookUrl: envCfg.webhookUrl || fileOrMem?.webhookUrl,
+    });
+    return { config: merged, source: 'env' };
+  }
+
+  if (fileOrMem) {
+    if (envCfg?.webhookUrl && !fileOrMem.webhookUrl) {
+      return {
+        config: { ...fileOrMem, webhookUrl: envCfg.webhookUrl },
+        source: 'env',
+      };
+    }
+    return { config: fileOrMem, source: 'file' };
+  }
+
+  return { config: null, source: 'none' };
+}
+
+function loadPersistedSheetConfig(): PersistedSheetConfig | null {
+  return loadPersistedSheetConfigWithMeta().config;
 }
 
 function savePersistedSheetConfig(config: PersistedSheetConfig): void {
@@ -394,8 +498,8 @@ async function startServer() {
 
   // Shared Google Sheet configuration across devices/sessions
   app.get('/api/sheet-config', (_req, res) => {
-    const config = loadPersistedSheetConfig();
-    res.json({ success: true, config });
+    const { config, source } = loadPersistedSheetConfigWithMeta();
+    res.json({ success: true, config, source });
   });
 
   app.post('/api/sheet-config', (req, res) => {

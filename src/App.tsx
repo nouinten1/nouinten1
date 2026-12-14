@@ -51,6 +51,7 @@ import {
   getOperateursDetailed,
   saveOperateursDetailed,
   addOperateur,
+  updateOperateurStatut,
   deleteOperateur,
   getCuttTypes,
   getCuttTypesDetailed,
@@ -63,6 +64,7 @@ import {
   syncRecordToGoogleSheetWebhook,
   deleteRecordFromGoogleSheetWebhook,
   syncOperateurToGoogleSheetWebhook,
+  syncOperateurStatutToGoogleSheetWebhook,
   deleteOperateurFromGoogleSheetWebhook,
   syncTypeCuttToGoogleSheetWebhook,
   deleteTypeCuttFromGoogleSheetWebhook,
@@ -344,35 +346,41 @@ export default function App() {
     setIsLoaded(true);
     void fetchAdminAuthStatus(null);
 
-    // Charger la liaison Google Sheets partagée depuis le serveur (ex: ouverture depuis un autre PC)
-    if (!urlParams?.sheetConfigFromUrl) {
-      void (async () => {
-        try {
-          const res = await fetch('/api/sheet-config', { cache: 'no-store' });
-          const data = await res.json().catch(() => null);
-          if (res.ok && data?.config?.isConnected && data.config.spreadsheetId) {
-            serverHasSheetConfigRef.current = true;
-            serverMissingWebhookRef.current = !data.config.webhookUrl;
-            const serverCfg = data.config as LinkedSheetConfig;
-            const currentLocal = latestConfigRef.current;
-            const shouldAdoptServer =
-              !currentLocal?.isConnected ||
-              currentLocal.spreadsheetId !== serverCfg.spreadsheetId ||
-              (!currentLocal.webhookUrl && Boolean(serverCfg.webhookUrl));
-            if (shouldAdoptServer) {
-              saveLinkedSheetConfig(serverCfg);
-              latestConfigRef.current = serverCfg;
-              setLinkedSheetConfig(serverCfg);
-            }
-          } else {
-            serverHasSheetConfigRef.current = false;
-            serverMissingWebhookRef.current = true;
+    // Charger la liaison Google Sheets partagée depuis le serveur (y compris webhookUrl depuis env Render)
+    void (async () => {
+      try {
+        const res = await fetch('/api/sheet-config', { cache: 'no-store' });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.config?.isConnected && data.config.spreadsheetId) {
+          serverHasSheetConfigRef.current = true;
+          serverMissingWebhookRef.current = !data.config.webhookUrl;
+          const serverCfg = data.config as LinkedSheetConfig;
+          const currentLocal = latestConfigRef.current;
+          const shouldAdoptServer =
+            !currentLocal?.isConnected ||
+            currentLocal.spreadsheetId !== serverCfg.spreadsheetId ||
+            (!currentLocal.webhookUrl && Boolean(serverCfg.webhookUrl));
+          if (shouldAdoptServer) {
+            const mergedCfg: LinkedSheetConfig =
+              currentLocal?.isConnected && currentLocal.spreadsheetId === serverCfg.spreadsheetId
+                ? {
+                    ...serverCfg,
+                    ...currentLocal,
+                    webhookUrl: currentLocal.webhookUrl || serverCfg.webhookUrl,
+                  }
+                : serverCfg;
+            saveLinkedSheetConfig(mergedCfg);
+            latestConfigRef.current = mergedCfg;
+            setLinkedSheetConfig(mergedCfg);
           }
-        } catch {
-          // Ignore transient network errors on initial check
+        } else {
+          serverHasSheetConfigRef.current = false;
+          serverMissingWebhookRef.current = true;
         }
-      })();
-    }
+      } catch {
+        // Ignore transient network errors on initial check
+      }
+    })();
   }, []);
 
   useEffect(() => {
@@ -714,7 +722,17 @@ export default function App() {
     deleteCuttingRecord(id);
     setCuttingRecords(remaining);
 
-    if (linkedSheetConfig?.isConnected && linkedSheetConfig.webhookUrl && targetRecord) {
+    if (linkedSheetConfig?.isConnected && targetRecord) {
+      if (!linkedSheetConfig.webhookUrl) {
+        enqueueOfflineDelete(
+          'Cutting_12cm',
+          targetRecord,
+          linkedSheetConfig.sheetNameCutting,
+          'URL Apps Script (/exec) manquante dans Liaison > Onglet 2'
+        );
+        refreshOfflineQueueState();
+        return;
+      }
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         enqueueOfflineDelete('Cutting_12cm', targetRecord, linkedSheetConfig.sheetNameCutting);
         refreshOfflineQueueState();
@@ -842,7 +860,17 @@ export default function App() {
     deleteTapringRecord(id);
     setTapringRecords(remaining);
 
-    if (linkedSheetConfig?.isConnected && linkedSheetConfig.webhookUrl && targetRecord) {
+    if (linkedSheetConfig?.isConnected && targetRecord) {
+      if (!linkedSheetConfig.webhookUrl) {
+        enqueueOfflineDelete(
+          'Tapring',
+          targetRecord,
+          linkedSheetConfig.sheetNameTapring,
+          'URL Apps Script (/exec) manquante dans Liaison > Onglet 2'
+        );
+        refreshOfflineQueueState();
+        return;
+      }
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         enqueueOfflineDelete('Tapring', targetRecord, linkedSheetConfig.sheetNameTapring);
         refreshOfflineQueueState();
@@ -978,8 +1006,18 @@ export default function App() {
     deleteShrinkingRecord(id);
     setShrinkingRecords(remaining);
 
-    if (linkedSheetConfig?.isConnected && linkedSheetConfig.webhookUrl && targetRecord) {
+    if (linkedSheetConfig?.isConnected && targetRecord) {
       const sheetName = linkedSheetConfig.sheetNameShrinking || 'Shrinking';
+      if (!linkedSheetConfig.webhookUrl) {
+        enqueueOfflineDelete(
+          'Shrinking',
+          targetRecord,
+          sheetName,
+          'URL Apps Script (/exec) manquante dans Liaison > Onglet 2'
+        );
+        refreshOfflineQueueState();
+        return;
+      }
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         enqueueOfflineDelete('Shrinking', targetRecord, sheetName);
         refreshOfflineQueueState();
@@ -1109,12 +1147,16 @@ export default function App() {
 
   // Handlers for Linked Google Sheet
   const handleSaveLinkedConfig = (config: LinkedSheetConfig) => {
-    saveLinkedSheetConfig(config);
-    latestConfigRef.current = config;
-    setLinkedSheetConfig(config);
-    void pushSheetConfigToServer(config);
-    // Déclencher immédiatement la synchronisation des données
-    handleSyncFromGoogleSheet(config);
+    const cleanConfig: LinkedSheetConfig = {
+      ...config,
+      syncError: undefined,
+    };
+    saveLinkedSheetConfig(cleanConfig);
+    latestConfigRef.current = cleanConfig;
+    setLinkedSheetConfig(cleanConfig);
+    void pushSheetConfigToServer(cleanConfig);
+    // Déclencher immédiatement l'envoi de la file en attente + synchronisation des données
+    void handleSyncFromGoogleSheet(cleanConfig);
   };
 
   const handleClearLinkedConfig = () => {
@@ -1156,8 +1198,13 @@ export default function App() {
   };
 
   // Handlers for Operators
-  const handleAddOperateur = async (name: string, matricule?: string, poste?: string) => {
-    const updatedNames = addOperateur(name, matricule, poste);
+  const handleAddOperateur = async (
+    name: string,
+    matricule?: string,
+    poste?: string,
+    statut: 'Actif' | 'Inactif' = 'Actif'
+  ) => {
+    const updatedNames = addOperateur(name, matricule, poste, statut);
     setOperateurs(updatedNames);
     const detailed = getOperateursDetailed();
     setOperateursDetailed(detailed);
@@ -1167,7 +1214,39 @@ export default function App() {
     if (newlyAdded && linkedSheetConfig?.isConnected && linkedSheetConfig.webhookUrl) {
       pendingWebhookOpsRef.current++;
       try {
-        await syncOperateurToGoogleSheetWebhook(newlyAdded, linkedSheetConfig.webhookUrl);
+        await syncOperateurToGoogleSheetWebhook(
+          newlyAdded,
+          linkedSheetConfig.webhookUrl,
+          linkedSheetConfig.sheetNameOperateurs
+        );
+      } finally {
+        pendingWebhookOpsRef.current = Math.max(0, pendingWebhookOpsRef.current - 1);
+      }
+    }
+  };
+
+  const handleUpdateOperateurStatut = async (
+    idOrNom: string,
+    statut: 'Actif' | 'Inactif'
+  ) => {
+    const updatedDetailed = updateOperateurStatut(idOrNom, statut);
+    setOperateursDetailed(updatedDetailed);
+    setOperateurs(updatedDetailed.filter((o) => o.statut !== 'Inactif').map((o) => o.nom));
+
+    const targetOp = updatedDetailed.find(
+      (o) => o.id === idOrNom || o.nom.toLowerCase() === String(idOrNom || '').trim().toLowerCase()
+    );
+    if (targetOp && linkedSheetConfig?.isConnected && linkedSheetConfig.webhookUrl) {
+      pendingWebhookOpsRef.current++;
+      try {
+        await syncOperateurStatutToGoogleSheetWebhook(
+          targetOp,
+          updatedDetailed,
+          linkedSheetConfig.webhookUrl,
+          linkedSheetConfig.sheetNameOperateurs
+        );
+      } catch (err) {
+        console.warn(err);
       } finally {
         pendingWebhookOpsRef.current = Math.max(0, pendingWebhookOpsRef.current - 1);
       }
@@ -1569,10 +1648,15 @@ export default function App() {
                 onDeleteCutting={handleDeleteCutting}
                 onDeleteTapring={handleDeleteTapring}
                 onDeleteShrinking={handleDeleteShrinking}
-                onAddOperateur={async (name, matricule, poste) => {
+                onAddOperateur={async (name, matricule, poste, statut) => {
                   const allowed = await verifyAdminSessionForMutation();
                   if (!allowed) return;
-                  await handleAddOperateur(name, matricule, poste);
+                  await handleAddOperateur(name, matricule, poste, statut);
+                }}
+                onUpdateOperateurStatut={async (idOrNom, statut) => {
+                  const allowed = await verifyAdminSessionForMutation();
+                  if (!allowed) return;
+                  await handleUpdateOperateurStatut(idOrNom, statut);
                 }}
                 onDeleteOperateur={async (id) => {
                   const allowed = await verifyAdminSessionForMutation();

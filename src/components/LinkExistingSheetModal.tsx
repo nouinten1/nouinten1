@@ -98,6 +98,7 @@ export function LinkExistingSheetModal({
 
   // Status & Feedback states
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
+  const [copiedRenderKey, setCopiedRenderKey] = useState<'sheet' | 'webhook' | null>(null);
   const [testStatus, setTestStatus] = useState<{
     tested: boolean;
     success?: boolean;
@@ -391,13 +392,20 @@ export function LinkExistingSheetModal({
             setDetectedSheetList(json.allSheetsInWorkbook);
           }
 
-          const effectiveSheetId = detectedId || currentConfig?.spreadsheetId || '';
+          const effectiveSheetId =
+            detectedId ||
+            currentConfig?.spreadsheetId ||
+            (typeof json.spreadsheetId === 'string' ? json.spreadsheetId.trim() : '');
           if (effectiveSheetId) {
+            const resolvedUrl =
+              spreadsheetUrl.trim() ||
+              currentConfig?.spreadsheetUrl ||
+              `https://docs.google.com/spreadsheets/d/${encodeURIComponent(effectiveSheetId)}/edit`;
+            if (!spreadsheetUrl.trim()) {
+              setSpreadsheetUrl(resolvedUrl);
+            }
             onSaveConfig({
-              spreadsheetUrl:
-                spreadsheetUrl.trim() ||
-                currentConfig?.spreadsheetUrl ||
-                `https://docs.google.com/spreadsheets/d/${encodeURIComponent(effectiveSheetId)}/edit`,
+              spreadsheetUrl: resolvedUrl,
               spreadsheetId: effectiveSheetId,
               sheetNameCutting: nextCuttingName,
               sheetNameTapring: nextTapringName,
@@ -604,21 +612,71 @@ export function LinkExistingSheetModal({
   };
 
   const handleSave = async () => {
-    if (!spreadsheetUrl.trim() && !detectedId) {
-      alert('Veuillez renseigner une URL ou un identifiant de feuille Google Sheets valide.');
+    const cleanSheetUrl = spreadsheetUrl.trim();
+    const effectiveSheetId = detectedId || currentConfig?.spreadsheetId || cleanSheetUrl;
+    if (!effectiveSheetId) {
+      setActiveTab('config');
+      setDetectFeedback('Veuillez renseigner une URL ou un identifiant de feuille Google Sheets valide.');
       return;
     }
 
+    const cleanWebhook = webhookUrl.trim().replace(/^["']+|["']+$/g, '');
+    if (cleanWebhook) {
+      if (cleanWebhook.includes('docs.google.com/spreadsheets')) {
+        setActiveTab('webhook');
+        setTestStatus({
+          tested: true,
+          success: false,
+          message:
+            "⚠️ Vous avez collé le lien Google Sheets dans le champ Webhook. Collez ici l'URL Apps Script commençant par 'https://script.google.com/macros/s/...' et finissant par '/exec'.",
+        });
+        return;
+      }
+      if (cleanWebhook.endsWith('/edit') || cleanWebhook.includes('/edit?')) {
+        setActiveTab('webhook');
+        setTestStatus({
+          tested: true,
+          success: false,
+          message:
+            "⚠️ Cette URL se termine par '/edit'. Déployez le script (Déployer > Nouveau déploiement > Application Web) et collez l'URL se terminant par '/exec'.",
+        });
+        return;
+      }
+      if (cleanWebhook.includes('/dev')) {
+        setActiveTab('webhook');
+        setTestStatus({
+          tested: true,
+          success: false,
+          message:
+            "⚠️ Cette URL se termine par '/dev' (test). Utilisez l'URL de déploiement se terminant par '/exec'.",
+        });
+        return;
+      }
+      if (!cleanWebhook.includes('script.google.com/macros/s/')) {
+        setActiveTab('webhook');
+        setTestStatus({
+          tested: true,
+          success: false,
+          message:
+            "⚠️ URL Apps Script non reconnue : elle doit avoir la forme 'https://script.google.com/macros/s/.../exec'.",
+        });
+        return;
+      }
+    }
+
     const newConfig: LinkedSheetConfig = {
-      spreadsheetUrl: spreadsheetUrl.trim(),
-      spreadsheetId: detectedId || spreadsheetUrl.trim(),
+      spreadsheetUrl:
+        cleanSheetUrl ||
+        currentConfig?.spreadsheetUrl ||
+        `https://docs.google.com/spreadsheets/d/${encodeURIComponent(effectiveSheetId)}/edit`,
+      spreadsheetId: effectiveSheetId,
       sheetNameCutting: sheetNameCutting.trim() || 'Production_Cutting',
       sheetNameTapring: sheetNameTapring.trim() || 'Production_Tapring',
       sheetNameShrinking: sheetNameShrinking.trim() || 'Shrinking',
       sheetNameParams: sheetNameParams.trim() || 'Parametres_Production',
       sheetNameOperateurs: sheetNameOperateurs.trim() || 'Operateurs',
       sheetNameTypesCutt: sheetNameTypesCutt.trim() || 'Types_Coupe',
-      webhookUrl: webhookUrl.trim() || undefined,
+      webhookUrl: cleanWebhook || undefined,
       isConnected: true,
       autoSyncEnabled,
       linkedAt: currentConfig?.linkedAt || new Date().toISOString(),
@@ -626,12 +684,6 @@ export function LinkExistingSheetModal({
     };
 
     onSaveConfig(newConfig);
-
-    // Lancer automatiquement la lecture des données réelles
-    if (onSyncFromSheet) {
-      onSyncFromSheet(newConfig).catch(console.error);
-    }
-
     onClose();
   };
 
@@ -1529,6 +1581,60 @@ export function LinkExistingSheetModal({
                     <span>{testStatus.message}</span>
                   </div>
                 )}
+
+                {/* Render Environment Variable persistence tip */}
+                <div className="p-3.5 bg-slate-950/90 border border-slate-800 rounded-xl text-xs text-slate-300 space-y-2">
+                  <div className="font-bold text-slate-100">
+                    Hébergement Render (Plan Gratuit) : conserver l&apos;écriture définitivement
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    Sur Render gratuit, les fichiers locaux sont réinitialisés lorsque le serveur se met en veille. Pour ne jamais repasser en mode lecture seule après un redémarrage, ajoutez ces deux variables dans <strong className="text-slate-200">Render &gt; Environment &gt; Environment Variables</strong> :
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono">
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800">
+                      <div className="min-w-0 truncate">
+                        <span className="text-teal-300 font-bold">GOOGLE_SHEET_ID</span>
+                        {detectedId && (
+                          <span className="block text-slate-400 truncate">{detectedId}</span>
+                        )}
+                      </div>
+                      {detectedId && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(detectedId);
+                            setCopiedRenderKey('sheet');
+                            setTimeout(() => setCopiedRenderKey(null), 2000);
+                          }}
+                          className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-sans font-semibold shrink-0 cursor-pointer"
+                        >
+                          {copiedRenderKey === 'sheet' ? 'Copié' : 'Copier'}
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-800">
+                      <div className="min-w-0 truncate">
+                        <span className="text-sky-300 font-bold">GOOGLE_APPS_SCRIPT_WEBHOOK_URL</span>
+                        {webhookUrl.trim() && (
+                          <span className="block text-slate-400 truncate">{webhookUrl.trim()}</span>
+                        )}
+                      </div>
+                      {webhookUrl.trim() && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(webhookUrl.trim());
+                            setCopiedRenderKey('webhook');
+                            setTimeout(() => setCopiedRenderKey(null), 2000);
+                          }}
+                          className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-sans font-semibold shrink-0 cursor-pointer"
+                        >
+                          {copiedRenderKey === 'webhook' ? 'Copié' : 'Copier'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           )}
