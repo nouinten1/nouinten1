@@ -19,8 +19,8 @@ const SESSION_SECRET: Buffer = process.env.SESSION_SECRET
 
 const CREDENTIALS_FILE = path.resolve(__dirname, '.admin-credentials.json');
 const TOKEN_TTL_MS = 4 * 60 * 60 * 1000; // 4 heures
-const RATE_LIMIT_WINDOW_MS = 60 * 1000;
-const RATE_LIMIT_MAX_ATTEMPTS = 10;
+const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+const LOGIN_LOCKOUT_DURATION_MS = 60 * 60 * 1000; // 1 heure
 
 interface StoredAdminCredentials {
   algorithm: 'scrypt';
@@ -33,7 +33,7 @@ let cachedClaimedCreds: StoredAdminCredentials | null = null;
 let credentialEpoch = 1;
 let isClaimSetupLocked = false;
 const revokedTokens = new Map<string, number>();
-const loginRateLimits = new Map<string, { count: number; resetAt: number }>();
+const loginLockouts = new Map<string, { failedAttempts: number; lockedUntil: number | null }>();
 
 function loadClaimedCredentials(): StoredAdminCredentials | null {
   if (cachedClaimedCreds) return cachedClaimedCreds;
@@ -207,18 +207,84 @@ function isSameOriginRequest(req: express.Request): boolean {
   }
 }
 
-function checkRateLimit(clientKey: string): { allowed: boolean; retryAfterSec?: number } {
+function getClientIp(req: express.Request): string {
+  return req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+function pruneLoginLockouts() {
   const now = Date.now();
-  const entry = loginRateLimits.get(clientKey);
-  if (!entry || entry.resetAt <= now) {
-    loginRateLimits.set(clientKey, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
-    return { allowed: true };
+  for (const [key, entry] of loginLockouts.entries()) {
+    if (entry.lockedUntil !== null && entry.lockedUntil <= now) {
+      loginLockouts.delete(key);
+    }
   }
-  if (entry.count >= RATE_LIMIT_MAX_ATTEMPTS) {
-    return { allowed: false, retryAfterSec: Math.ceil((entry.resetAt - now) / 1000) };
+}
+
+function formatLockoutDuration(retryAfterSec: number): string {
+  const totalSec = Math.max(1, Math.ceil(retryAfterSec));
+  if (totalSec >= 3600) {
+    const hours = Math.floor(totalSec / 3600);
+    const mins = Math.ceil((totalSec % 3600) / 60);
+    return mins > 0 ? `${hours} h ${mins} min` : `${hours} heure${hours > 1 ? 's' : ''}`;
   }
-  entry.count += 1;
-  return { allowed: true };
+  if (totalSec >= 60) {
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return secs > 0 ? `${mins} min ${secs} s` : `${mins} min`;
+  }
+  return `${totalSec} seconde${totalSec > 1 ? 's' : ''}`;
+}
+
+function getLoginLockoutStatus(clientKey: string): {
+  locked: boolean;
+  failedAttempts: number;
+  remainingAttempts: number;
+  lockedUntil: number | null;
+  retryAfterSec: number;
+} {
+  pruneLoginLockouts();
+  const now = Date.now();
+  const entry = loginLockouts.get(clientKey);
+  if (!entry) {
+    return {
+      locked: false,
+      failedAttempts: 0,
+      remainingAttempts: MAX_FAILED_LOGIN_ATTEMPTS,
+      lockedUntil: null,
+      retryAfterSec: 0,
+    };
+  }
+  if (entry.lockedUntil !== null && entry.lockedUntil > now) {
+    return {
+      locked: true,
+      failedAttempts: entry.failedAttempts,
+      remainingAttempts: 0,
+      lockedUntil: entry.lockedUntil,
+      retryAfterSec: Math.ceil((entry.lockedUntil - now) / 1000),
+    };
+  }
+  return {
+    locked: false,
+    failedAttempts: entry.failedAttempts,
+    remainingAttempts: Math.max(0, MAX_FAILED_LOGIN_ATTEMPTS - entry.failedAttempts),
+    lockedUntil: null,
+    retryAfterSec: 0,
+  };
+}
+
+function recordFailedLoginAttempt(clientKey: string) {
+  pruneLoginLockouts();
+  const now = Date.now();
+  const current = loginLockouts.get(clientKey);
+  const failedAttempts = (current ? current.failedAttempts : 0) + 1;
+  const lockedUntil =
+    failedAttempts >= MAX_FAILED_LOGIN_ATTEMPTS ? now + LOGIN_LOCKOUT_DURATION_MS : null;
+  loginLockouts.set(clientKey, { failedAttempts, lockedUntil });
+  return getLoginLockoutStatus(clientKey);
+}
+
+function clearLoginLockout(clientKey: string) {
+  loginLockouts.delete(clientKey);
 }
 
 // ==========================================
@@ -453,6 +519,7 @@ function clearPersistedSheetConfig(): void {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
 
   // Support JSON and text payloads
   app.use(express.json({ limit: '15mb' }));
@@ -556,12 +623,17 @@ async function startServer() {
     const mode = getAuthMode();
     const token = extractBearerToken(req);
     const verification = verifyAdminToken(token);
+    const lockout = getLoginLockoutStatus(getClientIp(req));
     res.json({
       success: true,
       configured: mode !== 'unconfigured',
       mode,
       authenticated: verification.valid,
       expiresAt: verification.expiresAt,
+      locked: lockout.locked,
+      lockedUntil: lockout.lockedUntil,
+      remainingAttempts: lockout.remainingAttempts,
+      retryAfterSec: lockout.retryAfterSec,
     });
   });
 
@@ -622,12 +694,16 @@ async function startServer() {
 
   // Login & issue Bearer token
   app.post('/api/admin-auth/login', (req, res) => {
-    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-    const rl = checkRateLimit(clientIp);
-    if (!rl.allowed) {
+    const clientIp = getClientIp(req);
+    const lockout = getLoginLockoutStatus(clientIp);
+    if (lockout.locked) {
       return res.status(429).json({
         success: false,
-        message: `Trop de tentatives. Réessayez dans ${rl.retryAfterSec ?? 60} secondes.`,
+        locked: true,
+        lockedUntil: lockout.lockedUntil,
+        remainingAttempts: 0,
+        retryAfterSec: lockout.retryAfterSec,
+        message: `Accès bloqué pendant ${formatLockoutDuration(lockout.retryAfterSec)} suite à ${MAX_FAILED_LOGIN_ATTEMPTS} tentatives incorrectes.`,
       });
     }
 
@@ -658,19 +734,37 @@ async function startServer() {
     }
 
     if (!isMatch) {
+      const updated = recordFailedLoginAttempt(clientIp);
+      if (updated.locked) {
+        return res.status(429).json({
+          success: false,
+          locked: true,
+          lockedUntil: updated.lockedUntil,
+          remainingAttempts: 0,
+          retryAfterSec: updated.retryAfterSec,
+          message: `Mot de passe incorrect. ${MAX_FAILED_LOGIN_ATTEMPTS} tentatives échouées : accès bloqué pendant 1 heure.`,
+        });
+      }
+      const rem = updated.remainingAttempts;
       return res.status(401).json({
         success: false,
-        message: 'Mot de passe incorrect. Accès refusé.',
+        locked: false,
+        lockedUntil: null,
+        remainingAttempts: rem,
+        message: `Mot de passe incorrect. Il vous reste ${rem} tentative${rem > 1 ? 's' : ''} avant un blocage d'une heure.`,
       });
     }
 
-    loginRateLimits.delete(clientIp);
+    clearLoginLockout(clientIp);
     const { token, expiresAt } = issueAdminToken();
     return res.status(200).json({
       success: true,
       mode,
       token,
       expiresAt,
+      locked: false,
+      lockedUntil: null,
+      remainingAttempts: MAX_FAILED_LOGIN_ATTEMPTS,
     });
   });
 
@@ -704,12 +798,15 @@ async function startServer() {
       });
     }
 
-    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-    const rl = checkRateLimit(`change-pwd:${clientIp}`);
-    if (!rl.allowed) {
+    const changePwdKey = `change-pwd:${getClientIp(req)}`;
+    const lockout = getLoginLockoutStatus(changePwdKey);
+    if (lockout.locked) {
       return res.status(429).json({
         success: false,
-        message: `Trop de tentatives. Réessayez dans ${rl.retryAfterSec ?? 60} secondes.`,
+        locked: true,
+        lockedUntil: lockout.lockedUntil,
+        retryAfterSec: lockout.retryAfterSec,
+        message: `Modification bloquée pendant ${formatLockoutDuration(lockout.retryAfterSec)} suite à ${MAX_FAILED_LOGIN_ATTEMPTS} tentatives incorrectes.`,
       });
     }
 
@@ -734,9 +831,23 @@ async function startServer() {
 
     const existing = loadClaimedCredentials();
     if (!existing || !verifyScryptPassword(currentPassword, existing)) {
+      const updated = recordFailedLoginAttempt(changePwdKey);
+      if (updated.locked) {
+        return res.status(429).json({
+          success: false,
+          locked: true,
+          lockedUntil: updated.lockedUntil,
+          remainingAttempts: 0,
+          retryAfterSec: updated.retryAfterSec,
+          message: `Mot de passe actuel incorrect. ${MAX_FAILED_LOGIN_ATTEMPTS} tentatives échouées : modification bloquée pendant 1 heure.`,
+        });
+      }
+      const rem = updated.remainingAttempts;
       return res.status(401).json({
         success: false,
-        message: 'Mot de passe actuel incorrect.',
+        locked: false,
+        remainingAttempts: rem,
+        message: `Mot de passe actuel incorrect. Il vous reste ${rem} tentative${rem > 1 ? 's' : ''} avant un blocage d'une heure.`,
       });
     }
 
@@ -761,7 +872,7 @@ async function startServer() {
       });
     }
 
-    loginRateLimits.delete(`change-pwd:${clientIp}`);
+    clearLoginLockout(changePwdKey);
     const updatedCreds = hashPasswordScrypt(newPassword);
     saveClaimedCredentialsAtomic(updatedCreds, true);
     credentialEpoch += 1;

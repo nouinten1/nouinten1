@@ -214,6 +214,10 @@ export default function App() {
             authenticated: isAuth,
             expiresAt: isAuth ? data.expiresAt ?? null : null,
             statusLoadFailed: false,
+            locked: Boolean(data.locked),
+            lockedUntil: data.lockedUntil ?? null,
+            remainingAttempts:
+              typeof data.remainingAttempts === 'number' ? data.remainingAttempts : undefined,
           });
         } else {
           setAdminAuthState((prev) => ({
@@ -246,6 +250,9 @@ export default function App() {
         authenticated: true,
         expiresAt,
         statusLoadFailed: false,
+        locked: false,
+        lockedUntil: null,
+        remainingAttempts: 5,
       });
     },
     []

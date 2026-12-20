@@ -1,4 +1,4 @@
-import { useState, FormEvent } from 'react';
+import { useState, useEffect, FormEvent } from 'react';
 import {
   Lock,
   ShieldCheck,
@@ -9,6 +9,7 @@ import {
   Loader2,
   Unlock,
   ArrowLeft,
+  Clock,
 } from 'lucide-react';
 
 export interface AdminAuthState {
@@ -17,6 +18,9 @@ export interface AdminAuthState {
   authenticated: boolean;
   expiresAt: number | null;
   statusLoadFailed?: boolean;
+  locked?: boolean;
+  lockedUntil?: number | null;
+  remainingAttempts?: number;
 }
 
 interface AdminAccessGateProps {
@@ -49,6 +53,48 @@ export function AdminAccessGate({
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [lockedUntil, setLockedUntil] = useState<number | null>(
+    authState.locked && authState.lockedUntil ? authState.lockedUntil : null
+  );
+  const [remainingAttempts, setRemainingAttempts] = useState<number | null>(
+    typeof authState.remainingAttempts === 'number' ? authState.remainingAttempts : null
+  );
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (authState.locked && authState.lockedUntil && authState.lockedUntil > Date.now()) {
+      setLockedUntil(authState.lockedUntil);
+      setRemainingAttempts(0);
+    } else if (authState.locked === false) {
+      setLockedUntil(null);
+      if (typeof authState.remainingAttempts === 'number') {
+        setRemainingAttempts(authState.remainingAttempts);
+      }
+    }
+  }, [authState.locked, authState.lockedUntil, authState.remainingAttempts]);
+
+  useEffect(() => {
+    if (!lockedUntil) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= lockedUntil) {
+        window.clearInterval(timer);
+        setLockedUntil(null);
+        setErrorMsg(null);
+        setRemainingAttempts(5);
+        void onRefreshStatus();
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [lockedUntil, onRefreshStatus]);
+
+  const remainingLockSec = lockedUntil ? Math.max(0, Math.ceil((lockedUntil - nowMs) / 1000)) : 0;
+  const isLockedOut = remainingLockSec > 0;
+  const lockMinutes = Math.floor(remainingLockSec / 60);
+  const lockSeconds = remainingLockSec % 60;
+  const formattedLockCountdown = `${String(lockMinutes).padStart(2, '0')}:${String(lockSeconds).padStart(2, '0')}`;
 
   const isStatusError = Boolean(authState.statusLoadFailed);
   const isSetupMode = !isStatusError && (!authState.configured || authState.mode === 'unconfigured');
@@ -56,6 +102,10 @@ export function AdminAccessGate({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+
+    if (isLockedOut) {
+      return;
+    }
 
     if (!password) {
       setErrorMsg('Veuillez saisir le mot de passe.');
@@ -89,6 +139,18 @@ export function AdminAccessGate({
       const data = await response.json().catch(() => ({}));
 
       if (!response.ok || !data?.success || !data?.token) {
+        if (data?.locked) {
+          const until =
+            typeof data.lockedUntil === 'number'
+              ? data.lockedUntil
+              : Date.now() + Number(data.retryAfterSec || 3600) * 1000;
+          setLockedUntil(until);
+          setRemainingAttempts(0);
+          setNowMs(Date.now());
+          setPassword('');
+        } else if (typeof data?.remainingAttempts === 'number') {
+          setRemainingAttempts(data.remainingAttempts);
+        }
         if (data?.needsSetup) {
           await onRefreshStatus();
         }
@@ -96,6 +158,8 @@ export function AdminAccessGate({
         return;
       }
 
+      setLockedUntil(null);
+      setRemainingAttempts(5);
       setPassword('');
       setConfirmPassword('');
       onAuthenticated(
@@ -201,19 +265,23 @@ export function AdminAccessGate({
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                disabled={isLockedOut}
                 autoComplete={isSetupMode ? 'new-password' : 'current-password'}
                 placeholder={
-                  isSetupMode
+                  isLockedOut
+                    ? 'Accès bloqué temporairement'
+                    : isSetupMode
                     ? 'Choisissez un mot de passe (min. 4 caractères)'
                     : 'Saisissez le mot de passe...'
                 }
-                className="w-full pl-9 pr-10 py-2.5 text-sm bg-slate-950 border border-slate-700/80 text-slate-100 placeholder:text-slate-500 rounded-xl focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none"
-                autoFocus
+                className="w-full pl-9 pr-10 py-2.5 text-sm bg-slate-950 border border-slate-700/80 text-slate-100 placeholder:text-slate-500 rounded-xl focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+                autoFocus={!isLockedOut}
               />
               <button
                 type="button"
+                disabled={isLockedOut}
                 onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-1 rounded"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-1 rounded disabled:opacity-40"
                 title={showPassword ? 'Masquer' : 'Afficher'}
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -232,27 +300,58 @@ export function AdminAccessGate({
                   type={showPassword ? 'text' : 'password'}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
+                  disabled={isLockedOut}
                   autoComplete="new-password"
                   placeholder="Répétez le mot de passe..."
-                  className="w-full pl-9 pr-4 py-2.5 text-sm bg-slate-950 border border-slate-700/80 text-slate-100 placeholder:text-slate-500 rounded-xl focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none"
+                  className="w-full pl-9 pr-4 py-2.5 text-sm bg-slate-950 border border-slate-700/80 text-slate-100 placeholder:text-slate-500 rounded-xl focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none disabled:opacity-50 disabled:cursor-not-allowed"
                 />
               </div>
             </div>
           )}
 
-          {errorMsg && (
+          {isLockedOut && (
+            <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/45 text-xs text-rose-100 space-y-1.5">
+              <div className="flex items-center gap-2 font-bold text-rose-300">
+                <Clock className="w-4 h-4 shrink-0" />
+                <span>Accès bloqué pendant 1 heure</span>
+              </div>
+              <p className="text-rose-200/90 leading-relaxed">
+                5 tentatives de mot de passe incorrectes ont été détectées. Veuillez réessayer dans{' '}
+                <strong className="font-mono text-white text-sm tabular-nums">
+                  {formattedLockCountdown}
+                </strong>
+                .
+              </p>
+            </div>
+          )}
+
+          {!isLockedOut && errorMsg && (
             <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs font-semibold text-rose-200 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
               <span>{errorMsg}</span>
             </div>
           )}
 
+          {!isLockedOut && !isSetupMode && !errorMsg && remainingAttempts !== null && remainingAttempts < 5 && (
+            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs font-semibold text-amber-200 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>
+                Il vous reste {remainingAttempts} tentative{remainingAttempts > 1 ? 's' : ''} avant un blocage d&apos;une heure.
+              </span>
+            </div>
+          )}
+
           <button
             type="submit"
-            disabled={isSubmitting}
-            className="w-full py-2.5 px-4 text-sm font-bold text-slate-950 bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 rounded-xl shadow-lg shadow-amber-950/40 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+            disabled={isSubmitting || isLockedOut}
+            className="w-full py-2.5 px-4 text-sm font-bold text-slate-950 bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 rounded-xl shadow-lg shadow-amber-950/40 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
-            {isSubmitting ? (
+            {isLockedOut ? (
+              <>
+                <Clock className="w-4 h-4" />
+                <span className="font-mono tabular-nums">Bloqué ({formattedLockCountdown})</span>
+              </>
+            ) : isSubmitting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>Vérification...</span>
