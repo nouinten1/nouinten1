@@ -46,7 +46,7 @@ const TARGET_META: Record<
   all: {
     title: "Saisie Chef d'Équipe & Opérateurs",
     shortLabel: 'Toutes opérations',
-    subtitle: 'Accès complet Cutting_12cm, Tapring & Shrinking',
+    subtitle: 'Accès complet Cutting_12cm, Tappring & Shrinking',
     accentHex: '#4f46e5',
     pillClass: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/35',
     activeBtnClass: 'bg-indigo-600 text-white border-indigo-500 shadow-sm',
@@ -60,9 +60,9 @@ const TARGET_META: Record<
     activeBtnClass: 'bg-indigo-600 text-white border-indigo-500 shadow-sm',
   },
   Tapring: {
-    title: 'Poste 2 · Tapring',
-    shortLabel: 'Tapring',
-    subtitle: 'Ouverture directe sur la saisie Tapring',
+    title: 'Poste 2 · Tappring',
+    shortLabel: 'Tappring',
+    subtitle: 'Ouverture directe sur la saisie Tappring',
     accentHex: '#059669',
     pillClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
     activeBtnClass: 'bg-emerald-600 text-white border-emerald-500 shadow-sm',
@@ -340,7 +340,7 @@ export function QrCodeSaisieModal({
                 }`}
               >
                 <Gauge className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Tapring</span>
+                <span className="truncate">Tappring</span>
               </button>
 
               <button

@@ -258,7 +258,9 @@ export function LinkExistingSheetModal({
           'Cutting',
           sheetNameTapring,
           'Production_Tapring',
+          'Production_Tappring',
           'Tapring',
+          'Tappring',
           sheetNameShrinking,
           'Shrinking',
           'Production_Shrinking',
@@ -811,7 +813,7 @@ export function LinkExistingSheetModal({
 
         if (parsed.length > 0) {
           onImportTapringRecords(parsed);
-          setImportStatus(`✓ ${parsed.length} saisies Tapring importées avec succès !`);
+          setImportStatus(`✓ ${parsed.length} saisies Tappring importées avec succès !`);
           setPasteData('');
         } else {
           setImportStatus('Aucune ligne valide détectée. Vérifiez le format.');
@@ -1207,7 +1209,7 @@ export function LinkExistingSheetModal({
                   <div className="bg-slate-900 p-2.5 rounded-lg border border-slate-800">
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-[11px] font-bold text-slate-200">
-                        Onglet 2 : Tapring
+                        Onglet 2 : Tappring
                       </label>
                       <span className="text-[9px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-1 py-0.5 rounded">
                         Saisie
@@ -1370,7 +1372,7 @@ export function LinkExistingSheetModal({
                           )}
                           {liveSyncFeedback.tapringCount !== undefined && (
                             <span className="bg-emerald-500/20 border border-emerald-500/30 text-emerald-200 px-2 py-0.5 rounded font-mono font-medium">
-                              🔄 Tapring : {liveSyncFeedback.tapringCount}
+                              🔄 Tappring : {liveSyncFeedback.tapringCount}
                             </span>
                           )}
                           {liveSyncFeedback.shrinkingCount !== undefined && (
@@ -1460,7 +1462,7 @@ export function LinkExistingSheetModal({
                   <ul className="mt-1.5 space-y-1 list-disc list-inside text-blue-200 font-medium">
                     <li>Changement des <strong className="text-blue-100">Poids Unitaires (Kg)</strong> et cadences de référence dans <code className="px-1 py-0.5 rounded bg-slate-950 border border-slate-800 text-blue-300 font-mono">Parametres_Production</code></li>
                     <li>Ajout et modification des <strong className="text-blue-100">Opérateurs</strong> et des <strong className="text-blue-100">Types de Coupe</strong></li>
-                    <li>Enregistrement des lots de <strong className="text-blue-100">Cutting_12cm</strong>, <strong className="text-blue-100">Tapring</strong> et <strong className="text-sky-200">Shrinking</strong> (avec ajout automatique de la colonne <code className="px-1 py-0.5 rounded bg-slate-950 border border-slate-800 text-sky-300 font-mono">Nb_Operateurs</code> uniquement dans Google Sheets)</li>
+                    <li>Enregistrement des lots de <strong className="text-blue-100">Cutting_12cm</strong>, <strong className="text-blue-100">Tappring</strong> et <strong className="text-sky-200">Shrinking</strong> (avec ajout automatique de la colonne <code className="px-1 py-0.5 rounded bg-slate-950 border border-slate-800 text-sky-300 font-mono">Nb_Operateurs</code> uniquement dans Google Sheets)</li>
                   </ul>
                   <p className="mt-1.5 text-[11px] text-blue-300/90">
                     🔒 <strong className="text-blue-200">Zéro accès externe :</strong> C'est votre propre compte Google qui exécute la macro. L'application ne possède aucun mot de passe ni accès à votre Drive.

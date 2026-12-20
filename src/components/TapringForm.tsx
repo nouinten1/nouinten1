@@ -181,7 +181,7 @@ export function TapringForm({
     // 4. Vérifier Poids Sortie / Shift, Tare et Poids Net >= 0
     const brutVal = parseFloat(poidsShTap.replace(',', '.'));
     if (isNaN(brutVal)) {
-      newErrors.poidsShTap = 'Veuillez saisir le poids sortie / shift pour Tapring.';
+      newErrors.poidsShTap = 'Veuillez saisir le poids sortie / shift pour Tappring.';
     } else if (brutVal < 0) {
       newErrors.poidsShTap = 'Le poids sortie / shift doit être supérieur ou égal à 0 Kg.';
     }
@@ -300,7 +300,7 @@ export function TapringForm({
             <span className="text-slate-400">Table: Production_Tapring</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-50">
-            Formulaire Tapring (Effilage / Conification)
+            Formulaire Tappring (Effilage / Conification)
           </h1>
           <p className="text-sm text-slate-400 mt-1 max-w-2xl">
             Saisie d'effilage sur calibres en pouces : <strong className="text-rose-400">1/4"</strong>, <strong className="text-emerald-400">3/8"</strong>, <strong className="text-amber-300">1/2"</strong>, <strong className="text-purple-400">5/8"</strong>. Poids unitaire fixe et calcul immédiat de la productivité.
@@ -472,7 +472,7 @@ export function TapringForm({
             <div>
               <div className="flex items-center justify-between mb-2">
                 <label className="block text-xs font-bold text-slate-200">
-                  Size en Pouces pour Tapring <span className="text-rose-400">*</span>
+                  Size en Pouces pour Tappring <span className="text-rose-400">*</span>
                 </label>
                 <span className="text-xs text-slate-400 font-medium">
                   Sélectionnez le calibre
@@ -586,7 +586,7 @@ export function TapringForm({
                   <span className="absolute right-3 top-2 text-xs font-semibold text-slate-400">pcs</span>
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Cadence cible de référence pour Tapring sur {selectedSize}.
+                  Cadence cible de référence pour Tappring sur {selectedSize}.
                 </p>
                 {errors.productionRefTap && (
                   <p className="text-xs text-rose-400 mt-1">{errors.productionRefTap}</p>
@@ -818,7 +818,7 @@ export function TapringForm({
                   htmlFor={`${formId}-notes`}
                   className="block text-xs font-bold text-slate-300 mb-1.5"
                 >
-                  Observations Tapring (optionnel)
+                  Observations Tappring (optionnel)
                 </label>
                 <input
                   id={`${formId}-notes`}
@@ -854,7 +854,7 @@ export function TapringForm({
                 className="flex items-center gap-2 px-6 py-2.5 text-sm font-bold text-white bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-600 hover:from-emerald-500 hover:to-teal-500 rounded-lg transition-all shadow-lg shadow-emerald-950/50 active:scale-98"
               >
                 <CheckCircle2 className="w-4 h-4 text-emerald-200" />
-                Enregistrer & Calculer Tapring
+                Enregistrer & Calculer Tappring
               </button>
             </div>
           </form>
@@ -874,7 +874,7 @@ export function TapringForm({
                     <TrendingUp className="w-4 h-4" />
                   </span>
                   <span className="text-xs font-extrabold uppercase tracking-wider text-slate-200">
-                    Calculateur Temps Réel Tapring
+                    Calculateur Temps Réel Tappring
                   </span>
                 </div>
                 <SizeBadge size={selectedSize} sizeStyle="sm" />
@@ -928,7 +928,7 @@ export function TapringForm({
               {/* Calculated Productivite Hero Stat */}
               <div className="pt-3 pb-2 border-t border-slate-800 text-center">
                 <span className="text-xs text-slate-400 uppercase tracking-wider block mb-1 font-semibold">
-                  Productivité Tapring Calculée
+                  Productivité Tappring Calculée
                 </span>
                 <div className="text-5xl font-black font-mono tracking-tight tabular-nums my-2">
                   {currentProductivite !== null ? (
@@ -1071,7 +1071,7 @@ export function TapringForm({
           <div className="bg-emerald-950/25 border border-emerald-500/25 rounded-xl p-4 text-xs text-slate-300 space-y-2">
             <div className="flex items-center gap-2 font-bold text-slate-100">
               <Scale className="w-4 h-4 text-emerald-400" />
-              <span>Opération d'Effilage (Tapring) en Pouces</span>
+              <span>Opération d'Effilage (Tappring) en Pouces</span>
             </div>
             <p className="text-slate-400">
               Les saisies alimentent la table <code className="text-slate-200">Production_Tapring</code>. Chaque diamètre (1/4", 3/8", 1/2", 5/8") possède sa propre référence horaire ou shift pour calculer la productivité exacte.
@@ -1086,7 +1086,7 @@ export function TapringForm({
           <div>
             <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
               <Gauge className="w-4 h-4 text-emerald-400" />
-              <span>Dernières Saisies Tapring</span>
+              <span>Dernières Saisies Tappring</span>
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
               Historique des opérations d'effilage sur calibres 1/4", 3/8", 1/2", 5/8"
@@ -1099,7 +1099,7 @@ export function TapringForm({
 
         {recentRecords.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-400">
-            Aucun enregistrement Tapring pour l'instant. Utilisez le formulaire ci-dessus pour enregistrer votre premier shift.
+            Aucun enregistrement Tappring pour l'instant. Utilisez le formulaire ci-dessus pour enregistrer votre premier shift.
           </div>
         ) : (
           <div className="w-full max-h-[380px] overflow-auto table-scrollbar">

@@ -116,7 +116,7 @@ export function Navbar({
                 }`}
               >
                 <Gauge className={`w-3.5 h-3.5 ${activeTab === 'tapring' ? 'text-emerald-400' : 'text-slate-500'}`} />
-                <span>2. Tapring</span>
+                <span>2. Tappring</span>
               </button>
 
               <button
@@ -175,7 +175,7 @@ export function Navbar({
               <ClipboardCheck className={`w-4 h-4 ${isChefMode ? 'text-emerald-600' : 'text-emerald-400'}`} />
               <span>
                 {isChefMode
-                  ? 'Saisie des réalisations uniquement (Cutting, Tapring & Shrinking)'
+                  ? 'Saisie des réalisations uniquement (Cutting, Tappring & Shrinking)'
                   : 'Vérification accès Administrateur / Responsable Production'}
               </span>
             </div>
@@ -378,7 +378,7 @@ export function Navbar({
                 activeTab === 'tapring' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              2. Tapring
+              2. Tappring
             </button>
             <button
               type="button"

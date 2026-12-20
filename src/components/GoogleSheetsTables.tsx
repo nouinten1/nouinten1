@@ -768,7 +768,7 @@ export function GoogleSheetsTables({
                 </div>
                 <div>
                   <label className="block font-bold text-slate-300 mb-1">
-                    Réf Tapring (pcs)
+                    Réf Tappring (pcs)
                   </label>
                   <input
                     type="number"
@@ -822,7 +822,7 @@ export function GoogleSheetsTables({
                     <th className="py-2.5 px-4">Équiv mm</th>
                     <th className="py-2.5 px-4 text-right">Poids_Un FIXE (Kg)</th>
                     <th className="py-2.5 px-4 text-right">Réf Cutting_12cm (pcs)</th>
-                    <th className="py-2.5 px-4 text-right">Réf Tapring (pcs)</th>
+                    <th className="py-2.5 px-4 text-right">Réf Tappring (pcs)</th>
                     <th className="py-2.5 px-4 text-right text-sky-300">Réf Shrinking (pcs)</th>
                     <th className="py-2.5 px-4">Types Coupe</th>
                     <th className="py-2.5 px-4">Description</th>

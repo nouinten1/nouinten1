@@ -25,6 +25,10 @@ export const STORAGE_KEYS = {
 
 export const MAX_WORK_HOURS = 7.25;
 
+export function formatOperationLabel(operation: string): string {
+  return operation === 'Tapring' ? 'Tappring' : operation;
+}
+
 export function sanitizeWorkTime(raw: any): number {
   const num = typeof raw === 'number' ? raw : parseFloat(String(raw ?? '').replace(',', '.'));
   if (isNaN(num) || num <= 0) return MAX_WORK_HOURS;
@@ -3962,7 +3966,7 @@ function doGet(e) {
       } catch (colErr1) {}
     }
 
-    var tapringSheet = findSheetSmart(ss, '${sheetTapring}', ['production_tapring', 'tapring', 'taprime', 'effilage', 'biseaut'], ['date', 'tap']);
+    var tapringSheet = findSheetSmart(ss, '${sheetTapring}', ['production_tapring', 'production_tappring', 'tapring', 'tappring', 'taprime', 'effilage', 'biseaut'], ['date', 'tap']);
     if (!tapringSheet) {
       tapringSheet = ss.insertSheet('${sheetTapring}');
       tapringSheet.appendRow([
@@ -4169,7 +4173,7 @@ function doPost(e) {
       // 2.5 Tapring (Table de production Tapring avec ID en Col 1)
       if (Array.isArray(data.tapring)) {
         var prefTap = (data.sheetNames && data.sheetNames.tapring) || '${sheetTapring}';
-        var tapSheet = findSheetSmart(ss, prefTap, ['production_tapring', 'tapring', 'taprime', 'tapr', 'effil', 'biseaut'], ['date', 'tap']) || ss.insertSheet(prefTap);
+        var tapSheet = findSheetSmart(ss, prefTap, ['production_tapring', 'production_tappring', 'tapring', 'tappring', 'taprime', 'tapr', 'effil', 'biseaut'], ['date', 'tap']) || ss.insertSheet(prefTap);
         tapSheet.clear();
         try { tapSheet.getRange(1, 5, Math.max(1, tapSheet.getMaxRows()), 1).clearDataValidations(); } catch (dvErrT) {}
         tapSheet.appendRow([
@@ -4259,7 +4263,7 @@ function doPost(e) {
       if (op === 'Cutting_12cm') {
         targetSheet = findSheetSmart(ss, data.sheetName || '${sheetCutting}', ['production_cutting', 'cutting_12cm', 'cutting', 'decoup'], ['date', 'typecutt']);
       } else if (op === 'Tapring') {
-        targetSheet = findSheetSmart(ss, data.sheetName || '${sheetTapring}', ['production_tapring', 'tapring', 'taprime', 'tapr', 'effil', 'biseaut'], ['date', 'tap']);
+        targetSheet = findSheetSmart(ss, data.sheetName || '${sheetTapring}', ['production_tapring', 'production_tappring', 'tapring', 'tappring', 'taprime', 'tapr', 'effil', 'biseaut'], ['date', 'tap']);
       } else if (op === 'Shrinking') {
         targetSheet = findSheetSmart(ss, data.sheetName || '${sheetShrinking}', ['shrinking', 'production_shrinking', 'shrink'], ['lotwelding', 'quantite']);
       }
@@ -4342,7 +4346,7 @@ function doPost(e) {
       var cutDefectRes = ensureDefectColumnOnSheet(cSheetCol, '#E0E7FF', false);
 
       var prefTapCol = (data.sheetNames && data.sheetNames.tapring) || '${sheetTapring}';
-      var tSheetCol = findSheetSmart(ss, prefTapCol, ['production_tapring', 'tapring', 'taprime', 'tapr', 'effil', 'biseaut'], ['date', 'tap']) || ss.insertSheet(prefTapCol);
+      var tSheetCol = findSheetSmart(ss, prefTapCol, ['production_tapring', 'production_tappring', 'tapring', 'tappring', 'taprime', 'tapr', 'effil', 'biseaut'], ['date', 'tap']) || ss.insertSheet(prefTapCol);
       var tapNbOpRes = ensureOperatorCountColumnOnSheet(tSheetCol, '#D1FAE5', 'tapring', true);
       var tapTimeRes = ensureWorkTimeColumnOnSheet(tSheetCol, '#D1FAE5', true);
       var tapDefectRes = ensureDefectColumnOnSheet(tSheetCol, '#D1FAE5', true);
@@ -4513,7 +4517,7 @@ function doPost(e) {
         checkAndAddOperateurToSheet(ss, r.nomOperateur);
       } else if (data.operation === 'Tapring') {
         var prefTap = data.sheetName || '${sheetTapring}';
-        var sheet = findSheetSmart(ss, prefTap, ['production_tapring', 'tapring', 'taprime', 'tapr', 'effil', 'biseaut'], ['date', 'tap']) || ss.insertSheet(prefTap);
+        var sheet = findSheetSmart(ss, prefTap, ['production_tapring', 'production_tappring', 'tapring', 'tappring', 'taprime', 'tapr', 'effil', 'biseaut'], ['date', 'tap']) || ss.insertSheet(prefTap);
         var r = data.record || {};
         var recTemps = Math.min(7.25, Number(r.tempsTravail) || 7.25);
         var recDefect = Math.max(0, Number(r.defectKg) || 0);

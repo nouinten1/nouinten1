@@ -17,7 +17,7 @@ export default defineConfig(() => {
           name: 'BenroProd — Suivi Production',
           short_name: 'BenroProd',
           description:
-            "Application de saisie de production et suivi KPI (Cutting 12cm, Tapring, Shrinking) avec mode hors-ligne Chef d'Équipe.",
+            "Application de saisie de production et suivi KPI (Cutting 12cm, Tappring, Shrinking) avec mode hors-ligne Chef d'Équipe.",
           theme_color: '#070B14',
           background_color: '#070B14',
           display: 'standalone',

@@ -1468,7 +1468,7 @@ export default function App() {
               targetLabel="Espace Administrateur / Responsable Production"
               targetDescription="Ce module complet (Tableau de bord KPI, paramètres de production, gestion des opérateurs et tables Google Sheets) est réservé à l'administrateur et au responsable production."
               setupDescription="Aucun mot de passe administrateur n’est encore configuré. Définissez-en un maintenant pour sécuriser l'espace Administrateur / Responsable Production."
-              footerNote="Une fois connecté, vous accédez à l'ensemble du module Administrateur / Responsable Production (Cutting_12cm, Tapring, Shrinking, KPI et Tables Google Sheets)."
+              footerNote="Une fois connecté, vous accédez à l'ensemble du module Administrateur / Responsable Production (Cutting_12cm, Tappring, Shrinking, KPI et Tables Google Sheets)."
               authState={adminAuthState}
               isCheckingStatus={isCheckingAdminAuth}
               onAuthenticated={handleAdminAuthenticated}
@@ -1511,7 +1511,7 @@ export default function App() {
                         {!linkedSheetConfig.webhookUrl
                           ? linkedSheetConfig.syncError
                             ? "Votre classeur Google Sheets est privé : pour lire et enregistrer vos saisies dans Google Sheets, collez l'URL Apps Script (/exec) dans l'Onglet 2 (Extensions > Apps Script > Déployer > Gérer les déploiements)."
-                            : `La lecture depuis Google Sheets fonctionne, mais vos nouvelles saisies (Cutting, Tapring, Shrinking) ne peuvent pas être écrites dans votre Google Sheet tant que l'URL Apps Script (/exec) n'est pas collée dans l'Onglet 2.${
+                            : `La lecture depuis Google Sheets fonctionne, mais vos nouvelles saisies (Cutting, Tappring, Shrinking) ne peuvent pas être écrites dans votre Google Sheet tant que l'URL Apps Script (/exec) n'est pas collée dans l'Onglet 2.${
                                 pendingOfflineCount > 0
                                   ? ` (${pendingOfflineCount} saisie(s) locale(s) en attente seront envoyées automatiquement dès configuration.)`
                                   : ''
@@ -1771,7 +1771,7 @@ export default function App() {
             <>
               <div className="flex items-center gap-2">
                 <span className={`font-semibold ${isChefMode ? 'text-slate-800' : 'text-slate-200'}`}>
-                  Masque de Saisie Chef d&apos;Équipe · Cutting_12cm, Tapring &amp; Shrinking
+                  Masque de Saisie Chef d&apos;Équipe · Cutting_12cm, Tappring &amp; Shrinking
                 </span>
               </div>
               <div className={isChefMode ? 'text-slate-500' : 'text-slate-400'}>
@@ -1782,7 +1782,7 @@ export default function App() {
             <>
               <div className="flex items-center gap-2">
                 <span className="font-semibold text-slate-200">
-                  Système de Suivi Production 12cm, Tapring &amp; Shrinking
+                  Système de Suivi Production 12cm, Tappring &amp; Shrinking
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>6 Tables Google Sheets intégrées</span>

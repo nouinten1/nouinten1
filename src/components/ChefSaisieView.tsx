@@ -51,6 +51,7 @@ import {
   DEFAULT_SHRINKING_LENGTHS,
   parseShrinkingOperateurs,
   formatShrinkingOperateurs,
+  formatOperationLabel,
 } from '../utils/storage';
 
 interface ChefSaisieViewProps {
@@ -729,7 +730,7 @@ export function ChefSaisieView({
           </h1>
           <p className="text-sm text-slate-600 mt-1 max-w-2xl">
             Choisissez l&apos;opération (<strong className="text-indigo-700">Cutting_12cm</strong>,{' '}
-            <strong className="text-emerald-700">Tapring</strong> ou{' '}
+            <strong className="text-emerald-700">Tappring</strong> ou{' '}
             <strong className="text-sky-700">Shrinking</strong>), sélectionnez l&apos;opérateur et saisissez les réalisations du shift.
           </p>
 
@@ -840,7 +841,7 @@ export function ChefSaisieView({
             }`}
           >
             <Gauge className="w-4 h-4" />
-            <span>Tapring</span>
+            <span>Tappring</span>
           </button>
 
           <button
@@ -1813,7 +1814,7 @@ export function ChefSaisieView({
                       isCutting ? 'text-indigo-700' : isTapring ? 'text-emerald-700' : 'text-sky-700'
                     }`}
                   >
-                    {operation}
+                    {formatOperationLabel(operation)}
                   </span>
                 </div>
 
@@ -1925,7 +1926,7 @@ export function ChefSaisieView({
                 <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
                 <div className="flex-1">
                   <h4 className="text-sm font-bold text-emerald-900">
-                    Réalisation {lastSubmitted.operation} enregistrée
+                    Réalisation {formatOperationLabel(lastSubmitted.operation)} enregistrée
                   </h4>
                   <div className="mt-2 text-xs text-emerald-900 space-y-1 font-mono">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -2093,7 +2094,7 @@ export function ChefSaisieView({
             <p className="text-slate-600">
               Toutes les réalisations saisies ici alimentent automatiquement le suivi du Responsable Production pour{' '}
               <strong className="text-slate-900">Cutting_12cm</strong>,{' '}
-              <strong className="text-slate-900">Tapring</strong> et{' '}
+              <strong className="text-slate-900">Tappring</strong> et{' '}
               <strong className="text-slate-900">Shrinking</strong>.
             </p>
           </div>
@@ -2112,7 +2113,7 @@ export function ChefSaisieView({
               ) : (
                 <Flame className="w-4 h-4 text-sky-600" />
               )}
-              <span>Dernières Réalisations {operation}</span>
+              <span>Dernières Réalisations {formatOperationLabel(operation)}</span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               {concernedOperator ? (
@@ -2152,7 +2153,7 @@ export function ChefSaisieView({
           </div>
         ) : activeRealisations.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            Aucune réalisation {operation} enregistrée pour <strong className="text-slate-700">{concernedOperator}</strong> sur les journées N (
+            Aucune réalisation {formatOperationLabel(operation)} enregistrée pour <strong className="text-slate-700">{concernedOperator}</strong> sur les journées N (
             <span className="font-mono">{dayN}</span>) et N-1 (
             <span className="font-mono">{dayNMinus1}</span>).
           </div>

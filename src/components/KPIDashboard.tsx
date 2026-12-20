@@ -42,6 +42,7 @@ import {
   formatWeightKg,
   parseShrinkingOperateurs,
   formatShrinkingOperateurs,
+  formatOperationLabel,
 } from '../utils/storage';
 import { ProductivityBadge } from './ProductivityBadge';
 import { SizeBadge } from './SizeBadge';
@@ -165,7 +166,7 @@ export function KPIDashboard({
   const operationOptions = useMemo(
     () => [
       { value: 'Cutting_12cm', label: '1. Cutting_12cm', dotColor: '#818cf8' },
-      { value: 'Tapring', label: '2. Tapring', dotColor: '#34d399' },
+      { value: 'Tapring', label: '2. Tappring', dotColor: '#34d399' },
       { value: 'Shrinking', label: '3. Shrinking', dotColor: '#38bdf8' },
     ],
     []
@@ -670,7 +671,7 @@ export function KPIDashboard({
       r.id,
       r.date,
       r.shift || '',
-      r.operationName,
+      formatOperationLabel(r.operationName),
       r.nomOperateur,
       r.size,
       r.operationName === 'Cutting_12cm'
@@ -716,7 +717,7 @@ export function KPIDashboard({
     const rows = displayedRecords.map((r) => [
       r.date,
       r.shift || '',
-      r.operationName,
+      formatOperationLabel(r.operationName),
       r.nomOperateur,
       r.size,
       r.operationName === 'Cutting_12cm'
@@ -758,7 +759,7 @@ export function KPIDashboard({
             Tableau de Bord des Performances
           </h1>
           <p className="text-sm text-slate-400 mt-1 max-w-2xl">
-            Suivi consolidé de Cutting_12cm, Tapring et Shrinking. Taux d'atteinte de la cadence de référence et analyse des volumes par calibre en pouces.
+            Suivi consolidé de Cutting_12cm, Tappring et Shrinking. Taux d'atteinte de la cadence de référence et analyse des volumes par calibre en pouces.
           </p>
         </div>
 
@@ -951,7 +952,7 @@ export function KPIDashboard({
                 }
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-200 border border-indigo-500/35 hover:bg-indigo-500/25 font-medium"
               >
-                <span>{op}</span>
+                <span>{formatOperationLabel(op)}</span>
                 <X className="w-3 h-3" />
               </button>
             ))}
@@ -1721,7 +1722,7 @@ export function KPIDashboard({
                   : 'text-slate-400 hover:text-emerald-300'
               }`}
             >
-              Tapring ({tapringInTable.length})
+              Tappring ({tapringInTable.length})
             </button>
             <button
               type="button"
@@ -1830,7 +1831,7 @@ export function KPIDashboard({
                         ) : (
                           <Gauge className="w-3 h-3" />
                         )}
-                        {r.operationName}
+                        {formatOperationLabel(r.operationName)}
                       </span>
                     </td>
                     <td className="py-2.5 px-3 font-semibold text-white max-w-[220px]" title={r.nomOperateur}>
