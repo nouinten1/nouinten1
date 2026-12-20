@@ -668,6 +668,20 @@ export function isCombinedOperatorTeam(name: string): boolean {
   return parseShrinkingOperateurs(name).length > 1;
 }
 
+export function countOperateursInRecord(raw?: string): number {
+  const str = String(raw || '').trim();
+  if (!str) return 0;
+  const parts = str
+    .split(/\s*(?:\/|\+|,|;|\||&)\s*/g)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  for (const p of parts) {
+    seen.add(p.toLowerCase());
+  }
+  return seen.size;
+}
+
 export function sanitizeLongueurMetre(raw: any): number {
   const num = typeof raw === 'number' ? raw : parseFloat(String(raw ?? '').replace(',', '.'));
   if (isNaN(num) || num < 0) return 0;
@@ -963,6 +977,13 @@ export function aggregateShrinkingByShift(
     const sizes = Array.from(
       new Set(recs.map((r) => String(r.size || '').trim()).filter(Boolean))
     );
+    const longueurs = Array.from(
+      new Set(
+        recs
+          .map((r) => sanitizeLongueurMetre(r.longueurMetre))
+          .filter((l) => l > 0)
+      )
+    ).sort((a, b) => a - b);
     const lotWeldings = Array.from(
       new Set(
         recs
@@ -982,6 +1003,7 @@ export function aggregateShrinkingByShift(
       sizes,
       lotWeldings,
       lotCount: recs.length,
+      longueurs,
       longueurTotale,
       quantiteShift,
       quantiteRef,
@@ -1018,6 +1040,7 @@ export function calculateKPIs(
   const dateFin = filters.dateFin ? new Date(filters.dateFin + 'T23:59:59') : null;
 
   const hasSizeFilter = Array.isArray(filters.sizes) && filters.sizes.length > 0;
+  const hasLongueurFilter = Array.isArray(filters.longueurs) && filters.longueurs.length > 0;
   const hasOpFilter = Array.isArray(filters.nomOperateurs) && filters.nomOperateurs.length > 0;
   const hasOperationFilter = Array.isArray(filters.operations) && filters.operations.length > 0;
 
@@ -1053,16 +1076,25 @@ export function calculateKPIs(
   };
 
   const filteredCutting =
-    !hasOperationFilter || filters.operations.includes('Cutting_12cm')
+    !hasLongueurFilter && (!hasOperationFilter || filters.operations.includes('Cutting_12cm'))
       ? cuttingRecords.filter(matchFilter)
       : [];
   const filteredTapring =
-    !hasOperationFilter || filters.operations.includes('Tapring')
+    !hasLongueurFilter && (!hasOperationFilter || filters.operations.includes('Tapring'))
       ? tapringRecords.filter(matchFilter)
       : [];
   const filteredShrinking =
     !hasOperationFilter || filters.operations.includes('Shrinking')
-      ? shrinkingRecords.filter(matchFilter)
+      ? shrinkingRecords.filter((r) => {
+          if (!matchFilter(r)) return false;
+          if (
+            hasLongueurFilter &&
+            !filters.longueurs!.includes(String(sanitizeLongueurMetre(r.longueurMetre)))
+          ) {
+            return false;
+          }
+          return true;
+        })
       : [];
 
   const shrinkingShifts = aggregateShrinkingByShift(filteredShrinking);
@@ -1292,6 +1324,7 @@ export function generateMultiSheetWorkbookXML(
     'Date',
     'Shift',
     'Nom_Operateur',
+    'Nb_Operateurs',
     'Size (Pouces)',
     'Type_Cutt',
     'Poids_Un_Kg',
@@ -1311,6 +1344,7 @@ export function generateMultiSheetWorkbookXML(
         { val: r.date, type: 'String' },
         { val: r.shift || '', type: 'String' },
         { val: r.nomOperateur, type: 'String' },
+        { val: countOperateursInRecord(r.nomOperateur), type: 'Number', style: 'IntegerStyle' },
         { val: r.size, type: 'String' },
         { val: r.typeCutt, type: 'String' },
         { val: r.poidsUn, type: 'Number', style: 'DecimalStyle' },
@@ -1331,6 +1365,7 @@ export function generateMultiSheetWorkbookXML(
     'Date',
     'Shift',
     'Nom_Operateur',
+    'Nb_Operateurs',
     'Size (Pouces)',
     'Poids_Un_Kg',
     'Production_Ref_Tap',
@@ -1349,6 +1384,7 @@ export function generateMultiSheetWorkbookXML(
         { val: r.date, type: 'String' },
         { val: r.shift || '', type: 'String' },
         { val: r.nomOperateur, type: 'String' },
+        { val: countOperateursInRecord(r.nomOperateur), type: 'Number', style: 'IntegerStyle' },
         { val: r.size, type: 'String' },
         { val: r.poidsUn, type: 'Number', style: 'DecimalStyle' },
         { val: r.productionRefTap, type: 'Number', style: 'IntegerStyle' },
@@ -1369,6 +1405,7 @@ export function generateMultiSheetWorkbookXML(
     'Lot_Welding',
     'Shift',
     'Nom_Operateur',
+    'Nb_Operateurs',
     'Size (Pouces)',
     'Longueur_m (m)',
     'Quantite_Ref',
@@ -1387,6 +1424,7 @@ export function generateMultiSheetWorkbookXML(
         { val: r.lotWelding || '', type: 'String' },
         { val: r.shift || '', type: 'String' },
         { val: r.nomOperateur, type: 'String' },
+        { val: countOperateursInRecord(r.nomOperateur), type: 'Number', style: 'IntegerStyle' },
         { val: r.size, type: 'String' },
         { val: sanitizeLongueurMetre(r.longueurMetre), type: 'Number', style: 'DecimalStyle' },
         { val: r.productionRefShrinking, type: 'Number', style: 'IntegerStyle' },
@@ -1782,7 +1820,12 @@ export async function syncRecordToGoogleSheetWebhook(
     operation,
     sheetName,
     timestamp: new Date().toISOString(),
-    record,
+    record: record
+      ? {
+          ...record,
+          nbOperateurs: countOperateursInRecord(record.nomOperateur),
+        }
+      : record,
   };
 
   if (webhookUrl.includes('/dev')) {
@@ -2174,14 +2217,17 @@ export async function syncFullWorkbookToGoogleSheetWebhook(
   if (data?.parametres === undefined) payload.parametres = getParametres();
   else if (data.parametres.length > 0) payload.parametres = data.parametres;
 
-  if (data?.cuttingRecords === undefined) payload.cutting = getCuttingRecords();
-  else payload.cutting = data.cuttingRecords;
+  const enrichWithOpCount = <T extends { nomOperateur?: string }>(rows: T[]) =>
+    rows.map((r) => ({ ...r, nbOperateurs: countOperateursInRecord(r.nomOperateur) }));
 
-  if (data?.tapringRecords === undefined) payload.tapring = getTapringRecords();
-  else payload.tapring = data.tapringRecords;
+  if (data?.cuttingRecords === undefined) payload.cutting = enrichWithOpCount(getCuttingRecords());
+  else payload.cutting = enrichWithOpCount(data.cuttingRecords);
 
-  if (data?.shrinkingRecords === undefined) payload.shrinking = getShrinkingRecords();
-  else payload.shrinking = data.shrinkingRecords;
+  if (data?.tapringRecords === undefined) payload.tapring = enrichWithOpCount(getTapringRecords());
+  else payload.tapring = enrichWithOpCount(data.tapringRecords);
+
+  if (data?.shrinkingRecords === undefined) payload.shrinking = enrichWithOpCount(getShrinkingRecords());
+  else payload.shrinking = enrichWithOpCount(data.shrinkingRecords);
 
   if (data?.operateurs === undefined) payload.operateurs = getOperateursDetailed();
   else if (data.operateurs.length > 0) payload.operateurs = data.operateurs;
@@ -2203,12 +2249,13 @@ export async function syncFullWorkbookToGoogleSheetWebhook(
   };
 }
 
-// Ajout automatique des colonnes Temps_Travail_h et Defect_Kg dans Production_Cutting et Production_Tapring sur Google Sheets
+// Ajout automatique des colonnes Temps_Travail_h, Defect_Kg et Nb_Operateurs dans les feuilles de production Google Sheets
 export async function ensureProductionColumnsInGoogleSheetWebhook(
   webhookUrl: string,
   sheetNames?: {
     cutting?: string;
     tapring?: string;
+    shrinking?: string;
   }
 ): Promise<{ success: boolean; message: string; needsScriptUpdate?: boolean }> {
   if (!webhookUrl || !webhookUrl.startsWith('http')) {
@@ -2222,7 +2269,7 @@ export async function ensureProductionColumnsInGoogleSheetWebhook(
   }
 
   const res = await sendProxyRequest(webhookUrl, 'POST', {
-    action: 'ADD_DEFECT_COLUMN',
+    action: 'ADD_PRODUCTION_COLUMNS',
     timestamp: new Date().toISOString(),
     sheetNames,
   });
@@ -2231,12 +2278,21 @@ export async function ensureProductionColumnsInGoogleSheetWebhook(
     return { success: false, message: res.message || 'Erreur autorisation Apps Script' };
   }
 
-  if (res.success && res.data && typeof res.data === 'object' && (res.data.defectColumnSynced || res.data.workTimeColumnSynced)) {
+  if (res.success && res.data && typeof res.data === 'object' && res.data.operatorCountColumnSynced) {
     return {
       success: true,
       message:
         res.data.message ||
-        '✓ Colonnes Temps_Travail_h et Defect_Kg vérifiées et ajoutées dans Production_Cutting et Production_Tapring sur Google Sheets !',
+        '✓ Colonnes Temps_Travail_h, Defect_Kg et Nb_Operateurs vérifiées et ajoutées dans Google Sheets !',
+    };
+  }
+
+  if (res.success && res.data && typeof res.data === 'object' && (res.data.defectColumnSynced || res.data.workTimeColumnSynced)) {
+    return {
+      success: false,
+      needsScriptUpdate: true,
+      message:
+        "Temps_Travail_h et Defect_Kg sont déjà présents, mais votre script Apps Script déployé utilise une ancienne version sans la colonne Nb_Operateurs. Copiez le nouveau script ci-dessus puis cliquez sur « Déployer > Gérer les déploiements > Nouvelle version ».",
     };
   }
 
@@ -2245,13 +2301,13 @@ export async function ensureProductionColumnsInGoogleSheetWebhook(
       success: false,
       needsScriptUpdate: true,
       message:
-        "Votre script Google Apps Script déployé utilise une ancienne version. Cliquez sur « Gérer la liaison » → copiez le nouveau script → « Déployer > Gérer les déploiements > Nouvelle version » pour ajouter la colonne Defect_Kg.",
+        "Votre script Google Apps Script déployé utilise une ancienne version. Copiez le nouveau script puis cliquez sur « Déployer > Gérer les déploiements > Nouvelle version » pour ajouter automatiquement les colonnes (dont Nb_Operateurs).",
     };
   }
 
   return {
     success: false,
-    message: res.message || "Échec lors de l'ajout de la colonne Defect_Kg.",
+    message: res.message || "Échec lors de l'ajout des colonnes dans Google Sheets.",
   };
 }
 
@@ -2260,6 +2316,7 @@ export async function ensureWorkTimeColumnInGoogleSheetWebhook(
   sheetNames?: {
     cutting?: string;
     tapring?: string;
+    shrinking?: string;
   }
 ): Promise<{ success: boolean; message: string; needsScriptUpdate?: boolean }> {
   return ensureProductionColumnsInGoogleSheetWebhook(webhookUrl, sheetNames);
@@ -2377,6 +2434,26 @@ function normalizeHeader(str: string): string {
     .replace(/[^a-z0-9]/g, '');
 }
 
+function isOperatorCountHeader(h: string): boolean {
+  return (
+    h.includes('nboperat') ||
+    h.includes('nbroperat') ||
+    h.includes('nbreoperat') ||
+    h.includes('nbagent') ||
+    ((h.includes('nombre') ||
+      h.includes('count') ||
+      h.includes('total') ||
+      h.includes('qte') ||
+      h.includes('quantit')) &&
+      (h.includes('operat') || h.includes('agent'))) ||
+    h.includes('effectif') ||
+    h === 'nbop' ||
+    h === 'nbops' ||
+    h === 'nbrop' ||
+    h === 'nbreop'
+  );
+}
+
 function parseSheetNumber(raw: any): number {
   const str = String(raw ?? '')
     .replace(/[\s\u00A0\u202F%]/g, '')
@@ -2428,7 +2505,7 @@ export function rowsToCuttingRecords(rows: string[][]): ProductionCuttingRecord[
 
   const dateIdx = headers.findIndex((h) => h.includes('date') && !h.includes('enr') && !h.includes('created') && !h.includes('timestamp'));
   const shiftIdx = headers.findIndex((h) => h.includes('shift') || h.includes('poste') || h.includes('equipe') || h.includes('tour'));
-  const opIdx = headers.findIndex((h) => (h.includes('operat') || h.includes('agent') || h.includes('nom')) && !h.includes('poids'));
+  const opIdx = headers.findIndex((h) => !isOperatorCountHeader(h) && (h.includes('operat') || h.includes('agent') || h.includes('nom')) && !h.includes('poids'));
   const sizeIdx = headers.findIndex((h) => h.includes('size') || h.includes('pouce') || h.includes('diametr') || h.includes('calibr'));
   const typeIdx = headers.findIndex((h) => (h.includes('type') || h.includes('coupe') || h.includes('scie') || h === 'cutt' || h === 'typecutt') && !h.includes('ref') && !h.includes('poids') && !h.includes('quantit') && !h.includes('productiv'));
   const poidsUnIdx = headers.findIndex((h) => h.includes('poidsun') || h.includes('unitaire') || h.includes('poidsu'));
@@ -2557,7 +2634,7 @@ export function rowsToTapringRecords(rows: string[][]): ProductionTapringRecord[
 
   const dateIdx = headers.findIndex((h) => h.includes('date') && !h.includes('enr') && !h.includes('created') && !h.includes('timestamp'));
   const shiftIdx = headers.findIndex((h) => h.includes('shift') || h.includes('poste') || h.includes('equipe') || h.includes('tour'));
-  const opIdx = headers.findIndex((h) => (h.includes('operat') || h.includes('agent') || h.includes('nom')) && !h.includes('poids'));
+  const opIdx = headers.findIndex((h) => !isOperatorCountHeader(h) && (h.includes('operat') || h.includes('agent') || h.includes('nom')) && !h.includes('poids'));
   const sizeIdx = headers.findIndex((h) => h.includes('size') || h.includes('pouce') || h.includes('diametr') || h.includes('calibr'));
   const poidsUnIdx = headers.findIndex((h) => h.includes('poidsun') || h.includes('unitaire') || h.includes('poidsu'));
   const refIdx = headers.findIndex((h) => (h.includes('ref') || h.includes('standard') || h.includes('objectif')) && !h.includes('refid'));
@@ -2678,7 +2755,7 @@ export function rowsToShrinkingRecords(rows: string[][]): ProductionShrinkingRec
   const dateIdx = headers.findIndex((h) => h.includes('date') && !h.includes('enr') && !h.includes('created') && !h.includes('timestamp'));
   const lotIdx = headers.findIndex((h) => h.includes('lotwelding') || h.includes('welding') || (h.includes('lot') && !h.includes('id')));
   const shiftIdx = headers.findIndex((h) => h.includes('shift') || h.includes('poste') || h.includes('equipe') || h.includes('tour'));
-  const opIdx = headers.findIndex((h) => (h.includes('operat') || h.includes('agent') || h.includes('nom')) && !h.includes('poids'));
+  const opIdx = headers.findIndex((h) => !isOperatorCountHeader(h) && (h.includes('operat') || h.includes('agent') || h.includes('nom')) && !h.includes('poids'));
   const sizeIdx = headers.findIndex((h) => h.includes('size') || h.includes('pouce') || h.includes('diametr') || h.includes('calibr'));
   const longueurIdx = headers.findIndex((h) => (h.includes('longueur') || h.includes('metre') || h.includes('length')) && !h.includes('ref'));
   const refIdx = headers.findIndex((h) => (h.includes('quantiteref') || h.includes('qteref') || h.includes('ref') || h.includes('standard') || h.includes('objectif')) && !h.includes('refid'));
@@ -3227,7 +3304,7 @@ export async function syncFromGoogleSheet(config: LinkedSheetConfig): Promise<{
                   getProp(r, ['id', 'num', 'numero', 'code', 'lot'], ['poids', 'quantit', 'productiv']) || String(idx + 1),
                   getProp(r, ['date', 'jour'], ['enreg', 'created']),
                   getProp(r, ['shift', 'poste', 'equipe']),
-                  getProp(r, ['nomoperateur', 'operat', 'agent', 'nom'], ['poids']),
+                  getProp(r, ['nomoperateur', 'operat', 'agent', 'nom'], ['poids', 'nboperat', 'nbroperat', 'nbreoperat', 'nbagent', 'nombre', 'count', 'effectif', 'nbop']),
                   getProp(r, ['size', 'pouce', 'diametr', 'calibr']),
                   getProp(r, ['typecutt', 'typecoupe', 'type', 'coupe', 'scie'], ['poids', 'ref', 'quantit', 'productiv', 'defect']),
                   getProp(r, ['poidsun', 'unitaire', 'poidsu']),
@@ -3249,7 +3326,7 @@ export async function syncFromGoogleSheet(config: LinkedSheetConfig): Promise<{
                   getProp(r, ['id', 'num', 'numero', 'code', 'lot'], ['poids', 'quantit', 'productiv']) || String(idx + 1),
                   getProp(r, ['date', 'jour'], ['enreg', 'created']),
                   getProp(r, ['shift', 'poste', 'equipe']),
-                  getProp(r, ['nomoperateur', 'operat', 'agent', 'nom'], ['poids']),
+                  getProp(r, ['nomoperateur', 'operat', 'agent', 'nom'], ['poids', 'nboperat', 'nbroperat', 'nbreoperat', 'nbagent', 'nombre', 'count', 'effectif', 'nbop']),
                   getProp(r, ['size', 'pouce', 'diametr', 'calibr']),
                   getProp(r, ['poidsun', 'unitaire', 'poidsu']),
                   getProp(r, ['poidssh', 'pesee', 'sortie', 'sh'], ['shift', 'poidsun']),
@@ -3271,7 +3348,7 @@ export async function syncFromGoogleSheet(config: LinkedSheetConfig): Promise<{
                   getProp(r, ['date', 'jour'], ['enreg', 'created']),
                   getProp(r, ['lotwelding', 'welding', 'lot']),
                   getProp(r, ['shift', 'poste', 'equipe']),
-                  getProp(r, ['nomoperateur', 'operat', 'agent', 'nom'], ['poids']),
+                  getProp(r, ['nomoperateur', 'operat', 'agent', 'nom'], ['poids', 'nboperat', 'nbroperat', 'nbreoperat', 'nbagent', 'nombre', 'count', 'effectif', 'nbop']),
                   getProp(r, ['size', 'pouce', 'diametr', 'calibr']),
                   getProp(r, ['longueurm', 'longueur', 'metre', 'length'], ['ref']) || '0',
                   getProp(r, ['quantiteref', 'qteref', 'productionref', 'ref', 'standard', 'objectif'], ['refid']),
@@ -3381,7 +3458,7 @@ export async function syncFromGoogleSheet(config: LinkedSheetConfig): Promise<{
               ...json.operateurs.map((o: any) => {
                 const rawId = String(getProp(o, ['id', 'code']) || o?.ID || o?.id || '').trim();
                 const rawNom = String(
-                  getProp(o, ['nomoperateur', 'operat', 'agent', 'nom', 'name'], ['poids', 'poste', 'matricule', 'statut']) ||
+                  getProp(o, ['nomoperateur', 'operat', 'agent', 'nom', 'name'], ['poids', 'poste', 'matricule', 'statut', 'nboperat', 'nbroperat', 'nbreoperat', 'nbagent', 'nombre', 'count', 'effectif', 'nbop']) ||
                     o?.Nom_Operateur ||
                     o?.nomOperateur ||
                     o?.nom ||
@@ -3770,7 +3847,7 @@ function findSheetSmart(ss, preferredName, aliases, requiredHeaders) {
     for (var k = 0; k < allSheets.length; k++) {
       var s = allSheets[k];
       if (s.getLastRow() >= 1 && s.getLastColumn() >= 1) {
-        var firstRow = s.getRange(1, 1, 1, Math.min(s.getLastColumn(), 15)).getValues()[0];
+        var firstRow = s.getRange(1, 1, 1, Math.min(s.getLastColumn(), 20)).getValues()[0];
         var headersNorm = firstRow.map(function(h) { return norm(h); }).join(' ');
         var matches = requiredHeaders.filter(function(req) {
           return headersNorm.indexOf(norm(req)) !== -1;
@@ -3872,13 +3949,14 @@ function doGet(e) {
     if (!cuttingSheet) {
       cuttingSheet = ss.insertSheet('${sheetCutting}');
       cuttingSheet.appendRow([
-        'ID', 'Date', 'Shift', 'Nom_Operateur', 'Size (Pouces)', 'Type_Cutt',
+        'ID', 'Date', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)', 'Type_Cutt',
         'Poids_Un_Kg', 'Production_Ref_Cutt', 'Poids_SH_Cutt_Kg',
         'Quantite_Cutt_pcs', 'Temps_Travail_h', 'Defect_Kg', 'Productivite_Cutt_Pourcent', 'Notes', 'Date_Enregistrement'
       ]);
-      cuttingSheet.getRange(1, 1, 1, 15).setFontWeight('bold').setBackground('#E0E7FF');
+      cuttingSheet.getRange(1, 1, 1, 16).setFontWeight('bold').setBackground('#E0E7FF');
     } else {
       try {
+        ensureOperatorCountColumnOnSheet(cuttingSheet, '#E0E7FF', 'cutting', false);
         ensureWorkTimeColumnOnSheet(cuttingSheet, '#E0E7FF', false);
         ensureDefectColumnOnSheet(cuttingSheet, '#E0E7FF', false);
       } catch (colErr1) {}
@@ -3888,13 +3966,14 @@ function doGet(e) {
     if (!tapringSheet) {
       tapringSheet = ss.insertSheet('${sheetTapring}');
       tapringSheet.appendRow([
-        'ID', 'Date', 'Shift', 'Nom_Operateur', 'Size (Pouces)',
+        'ID', 'Date', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)',
         'Poids_Un_Kg', 'Production_Ref_Tap_pcs', 'Poids_SH_Tap_Kg',
         'Quantite_Tap_pcs', 'Temps_Travail_h', 'Defect_Kg', 'Productivite_Tap_Pourcent', 'Notes', 'Date_Enregistrement'
       ]);
-      tapringSheet.getRange(1, 1, 1, 14).setFontWeight('bold').setBackground('#D1FAE5');
+      tapringSheet.getRange(1, 1, 1, 15).setFontWeight('bold').setBackground('#D1FAE5');
     } else {
       try {
+        ensureOperatorCountColumnOnSheet(tapringSheet, '#D1FAE5', 'tapring', false);
         ensureWorkTimeColumnOnSheet(tapringSheet, '#D1FAE5', true);
         ensureDefectColumnOnSheet(tapringSheet, '#D1FAE5', true);
       } catch (colErr2) {}
@@ -3904,12 +3983,13 @@ function doGet(e) {
     if (!shrinkingSheet) {
       shrinkingSheet = ss.insertSheet('${sheetShrinking}');
       shrinkingSheet.appendRow([
-        'ID', 'Date', 'Lot_Welding', 'Shift', 'Nom_Operateur', 'Size (Pouces)', 'Longueur_m',
+        'ID', 'Date', 'Lot_Welding', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)', 'Longueur_m',
         'Quantite_Ref', 'Quantite', 'Heure_Travail_h', 'Defect', 'Productivite_Pourcent', 'Remarques', 'Date_Enregistrement'
       ]);
-      shrinkingSheet.getRange(1, 1, 1, 14).setFontWeight('bold').setBackground('#E0F2FE');
+      shrinkingSheet.getRange(1, 1, 1, 15).setFontWeight('bold').setBackground('#E0F2FE');
     } else {
       try {
+        ensureOperatorCountColumnOnSheet(shrinkingSheet, '#E0F2FE', 'shrinking', false);
         ensureShrinkingLengthColumnOnSheet(shrinkingSheet, '#E0F2FE');
       } catch (colErr3) {}
     }
@@ -4048,22 +4128,25 @@ function doPost(e) {
         var prefC = (data.sheetNames && data.sheetNames.cutting) || '${sheetCutting}';
         var cSheet = findSheetSmart(ss, prefC, ['production_cutting', 'cutting_12cm', 'cutting', 'decoup'], ['date', 'typecutt']) || ss.insertSheet(prefC);
         cSheet.clear();
+        try { cSheet.getRange(1, 5, Math.max(1, cSheet.getMaxRows()), 1).clearDataValidations(); } catch (dvErrC) {}
         cSheet.appendRow([
-          'ID', 'Date', 'Shift', 'Nom_Operateur', 'Size (Pouces)', 'Type_Cutt',
+          'ID', 'Date', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)', 'Type_Cutt',
           'Poids_Un_Kg', 'Production_Ref_Cutt', 'Poids_SH_Cutt_Kg',
           'Quantite_Cutt_pcs', 'Temps_Travail_h', 'Defect_Kg', 'Productivite_Cutt_Pourcent', 'Notes', 'Date_Enregistrement'
         ]);
-        cSheet.getRange(1, 1, 1, 15).setFontWeight('bold').setBackground('#E0E7FF');
+        cSheet.getRange(1, 1, 1, 16).setFontWeight('bold').setBackground('#E0E7FF');
         for (var i = 0; i < data.cutting.length; i++) {
           var c = data.cutting[i];
           var cId = parseInt(String(c.id || '').replace(/[^0-9]/g, ''), 10) || (i + 1);
           var cTemps = Math.min(7.25, Number(c.tempsTravail) || 7.25);
           var cDefect = Math.max(0, Number(c.defectKg) || 0);
+          var cNbOps = countOperateursFromText(c.nomOperateur) || (Number(c.nbOperateurs) > 0 ? Math.round(Number(c.nbOperateurs)) : 0);
           cSheet.appendRow([
             cId,
             c.date,
             c.shift || '',
             c.nomOperateur,
+            cNbOps,
             c.size,
             c.typeCutt || 'Coupe tube',
             c.poidsUn,
@@ -4079,6 +4162,7 @@ function doPost(e) {
         }
         if (data.cutting.length > 0) {
           cSheet.getRange(2, 1, data.cutting.length, 1).setNumberFormat('0');
+          cSheet.getRange(2, 5, data.cutting.length, 1).setNumberFormat('0').setHorizontalAlignment('center');
         }
       }
 
@@ -4087,22 +4171,25 @@ function doPost(e) {
         var prefTap = (data.sheetNames && data.sheetNames.tapring) || '${sheetTapring}';
         var tapSheet = findSheetSmart(ss, prefTap, ['production_tapring', 'tapring', 'taprime', 'tapr', 'effil', 'biseaut'], ['date', 'tap']) || ss.insertSheet(prefTap);
         tapSheet.clear();
+        try { tapSheet.getRange(1, 5, Math.max(1, tapSheet.getMaxRows()), 1).clearDataValidations(); } catch (dvErrT) {}
         tapSheet.appendRow([
-          'ID', 'Date', 'Shift', 'Nom_Operateur', 'Size (Pouces)',
+          'ID', 'Date', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)',
           'Poids_Un_Kg', 'Production_Ref_Tap_pcs', 'Poids_SH_Tap_Kg',
           'Quantite_Tap_pcs', 'Temps_Travail_h', 'Defect_Kg', 'Productivite_Tap_Pourcent', 'Notes', 'Date_Enregistrement'
         ]);
-        tapSheet.getRange(1, 1, 1, 14).setFontWeight('bold').setBackground('#D1FAE5');
+        tapSheet.getRange(1, 1, 1, 15).setFontWeight('bold').setBackground('#D1FAE5');
         for (var i = 0; i < data.tapring.length; i++) {
           var tap = data.tapring[i];
           var tId = parseInt(String(tap.id || '').replace(/[^0-9]/g, ''), 10) || (i + 1);
           var tTemps = Math.min(7.25, Number(tap.tempsTravail) || 7.25);
           var tDefect = Math.max(0, Number(tap.defectKg) || 0);
+          var tNbOps = countOperateursFromText(tap.nomOperateur) || (Number(tap.nbOperateurs) > 0 ? Math.round(Number(tap.nbOperateurs)) : 0);
           tapSheet.appendRow([
             tId,
             tap.date,
             tap.shift || '',
             tap.nomOperateur,
+            tNbOps,
             tap.size,
             tap.poidsUn,
             tap.productionRefTap,
@@ -4117,6 +4204,7 @@ function doPost(e) {
         }
         if (data.tapring.length > 0) {
           tapSheet.getRange(2, 1, data.tapring.length, 1).setNumberFormat('0');
+          tapSheet.getRange(2, 5, data.tapring.length, 1).setNumberFormat('0').setHorizontalAlignment('center');
         }
       }
 
@@ -4125,23 +4213,26 @@ function doPost(e) {
         var prefShrink = (data.sheetNames && data.sheetNames.shrinking) || '${sheetShrinking}';
         var shrinkSheet = findSheetSmart(ss, prefShrink, ['shrinking', 'production_shrinking', 'shrink'], ['lotwelding', 'quantite']) || ss.insertSheet(prefShrink);
         shrinkSheet.clear();
+        try { shrinkSheet.getRange(1, 6, Math.max(1, shrinkSheet.getMaxRows()), 1).clearDataValidations(); } catch (dvErrS) {}
         shrinkSheet.appendRow([
-          'ID', 'Date', 'Lot_Welding', 'Shift', 'Nom_Operateur', 'Size (Pouces)', 'Longueur_m',
+          'ID', 'Date', 'Lot_Welding', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)', 'Longueur_m',
           'Quantite_Ref', 'Quantite', 'Heure_Travail_h', 'Defect', 'Productivite_Pourcent', 'Remarques', 'Date_Enregistrement'
         ]);
-        shrinkSheet.getRange(1, 1, 1, 14).setFontWeight('bold').setBackground('#E0F2FE');
+        shrinkSheet.getRange(1, 1, 1, 15).setFontWeight('bold').setBackground('#E0F2FE');
         for (var i = 0; i < data.shrinking.length; i++) {
           var sh = data.shrinking[i];
           var sId = parseInt(String(sh.id || '').replace(/[^0-9]/g, ''), 10) || (i + 1);
           var sLongueur = Math.max(0, Number(sh.longueurMetre) || 0);
           var sTemps = Math.min(7.25, Number(sh.tempsTravail) || 7.25);
           var sDefect = Math.max(0, Number(sh.defect) || 0);
+          var sNbOps = countOperateursFromText(sh.nomOperateur) || (Number(sh.nbOperateurs) > 0 ? Math.round(Number(sh.nbOperateurs)) : 0);
           shrinkSheet.appendRow([
             sId,
             sh.date,
             sh.lotWelding || '',
             sh.shift || '',
             sh.nomOperateur,
+            sNbOps,
             sh.size,
             sLongueur,
             sh.productionRefShrinking || 10000,
@@ -4155,6 +4246,7 @@ function doPost(e) {
         }
         if (data.shrinking.length > 0) {
           shrinkSheet.getRange(2, 1, data.shrinking.length, 1).setNumberFormat('0');
+          shrinkSheet.getRange(2, 6, data.shrinking.length, 1).setNumberFormat('0').setHorizontalAlignment('center');
         }
       }
     }
@@ -4183,7 +4275,7 @@ function doPost(e) {
         if (colId === -1) colId = 0;
         var colDate = hdrs.findIndex(function(h) { return h.indexOf('date') !== -1 && h.indexOf('enr') === -1 && h.indexOf('created') === -1; });
         var colShift = hdrs.findIndex(function(h) { return h.indexOf('shift') !== -1 || h.indexOf('poste') !== -1; });
-        var colOp = hdrs.findIndex(function(h) { return (h.indexOf('operat') !== -1 || h.indexOf('nom') !== -1) && h.indexOf('poids') === -1; });
+        var colOp = hdrs.findIndex(function(h) { return !isOperatorCountHeaderName(h) && (h.indexOf('operat') !== -1 || h.indexOf('nom') !== -1) && h.indexOf('poids') === -1; });
         var colSize = hdrs.findIndex(function(h) { return h.indexOf('size') !== -1 || h.indexOf('pouce') !== -1 || h.indexOf('calibr') !== -1; });
         var colPoidsSh = hdrs.findIndex(function(h) { return h.indexOf('poidssh') !== -1 || (h.indexOf('sh') !== -1 && h.indexOf('shift') === -1 && h.indexOf('shrink') === -1); });
         var colQte = hdrs.findIndex(function(h) { return (h.indexOf('quantit') !== -1 || h.indexOf('qte') !== -1 || h.indexOf('pcs') !== -1) && h.indexOf('ref') === -1; });
@@ -4241,25 +4333,34 @@ function doPost(e) {
       })).setMimeType(ContentService.MimeType.JSON);
     }
 
-    // 3b. Action dédiée : Ajouter les colonnes Temps_Travail_h et Defect_Kg dans Production_Cutting & Production_Tapring
+    // 3b. Action dédiée : Ajouter/vérifier les colonnes Temps_Travail_h, Defect_Kg et Nb_Operateurs dans les feuilles de production
     else if (data.action === 'ADD_WORK_TIME_COLUMN' || data.action === 'ADD_DEFECT_COLUMN' || data.action === 'ADD_PRODUCTION_COLUMNS') {
       var prefCutCol = (data.sheetNames && data.sheetNames.cutting) || '${sheetCutting}';
       var cSheetCol = findSheetSmart(ss, prefCutCol, ['production_cutting', 'cutting_12cm', 'cutting', 'decoup'], ['date', 'typecutt']) || ss.insertSheet(prefCutCol);
+      var cutNbOpRes = ensureOperatorCountColumnOnSheet(cSheetCol, '#E0E7FF', 'cutting', true);
       var cutTimeRes = ensureWorkTimeColumnOnSheet(cSheetCol, '#E0E7FF', false);
       var cutDefectRes = ensureDefectColumnOnSheet(cSheetCol, '#E0E7FF', false);
 
       var prefTapCol = (data.sheetNames && data.sheetNames.tapring) || '${sheetTapring}';
       var tSheetCol = findSheetSmart(ss, prefTapCol, ['production_tapring', 'tapring', 'taprime', 'tapr', 'effil', 'biseaut'], ['date', 'tap']) || ss.insertSheet(prefTapCol);
+      var tapNbOpRes = ensureOperatorCountColumnOnSheet(tSheetCol, '#D1FAE5', 'tapring', true);
       var tapTimeRes = ensureWorkTimeColumnOnSheet(tSheetCol, '#D1FAE5', true);
       var tapDefectRes = ensureDefectColumnOnSheet(tSheetCol, '#D1FAE5', true);
+
+      var prefShrinkCol = (data.sheetNames && data.sheetNames.shrinking) || '${sheetShrinking}';
+      var sSheetCol = findSheetSmart(ss, prefShrinkCol, ['shrinking', 'production_shrinking', 'shrink'], ['lotwelding', 'quantite']) || ss.insertSheet(prefShrinkCol);
+      var shrinkNbOpRes = ensureOperatorCountColumnOnSheet(sSheetCol, '#E0F2FE', 'shrinking', true);
+      var shrinkLenRes = ensureShrinkingLengthColumnOnSheet(sSheetCol, '#E0F2FE');
 
       return ContentService.createTextOutput(JSON.stringify({
         status: 'success',
         workTimeColumnSynced: true,
         defectColumnSynced: true,
-        cutting: { time: cutTimeRes, defect: cutDefectRes },
-        tapring: { time: tapTimeRes, defect: tapDefectRes },
-        message: 'Colonnes Temps_Travail_h et Defect_Kg prêtes dans "' + cSheetCol.getName() + '" et "' + tSheetCol.getName() + '" !'
+        operatorCountColumnSynced: true,
+        cutting: { nbOperateurs: cutNbOpRes, time: cutTimeRes, defect: cutDefectRes },
+        tapring: { nbOperateurs: tapNbOpRes, time: tapTimeRes, defect: tapDefectRes },
+        shrinking: { nbOperateurs: shrinkNbOpRes, length: shrinkLenRes },
+        message: 'Colonnes prêtes (Temps_Travail_h, Defect_Kg et Nb_Operateurs) dans "' + cSheetCol.getName() + '", "' + tSheetCol.getName() + '" et "' + sSheetCol.getName() + '" !'
       })).setMimeType(ContentService.MimeType.JSON);
     }
 
@@ -4271,14 +4372,15 @@ function doPost(e) {
         var r = data.record || {};
         var recTemps = Math.min(7.25, Number(r.tempsTravail) || 7.25);
         var recDefect = Math.max(0, Number(r.defectKg) || 0);
+        var recNbOps = countOperateursFromText(r.nomOperateur) || (Number(r.nbOperateurs) > 0 ? Math.round(Number(r.nbOperateurs)) : 0);
 
         if (sheet.getLastRow() === 0) {
           sheet.appendRow([
-            'ID', 'Date', 'Shift', 'Nom_Operateur', 'Size (Pouces)', 'Type_Cutt',
+            'ID', 'Date', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)', 'Type_Cutt',
             'Poids_Un_Kg', 'Production_Ref_Cutt', 'Poids_SH_Cutt_Kg',
             'Quantite_Cutt_pcs', 'Temps_Travail_h', 'Defect_Kg', 'Productivite_Cutt_Pourcent', 'Notes', 'Date_Enregistrement'
           ]);
-          sheet.getRange(1, 1, 1, 15).setFontWeight('bold').setBackground('#E0E7FF');
+          sheet.getRange(1, 1, 1, 16).setFontWeight('bold').setBackground('#E0E7FF');
         }
 
         // Calcul dynamique du prochain ID numérique séquentiel dans la colonne A
@@ -4299,10 +4401,6 @@ function doPost(e) {
         var clientPassedNum = parseInt(String(r.id || '').replace(/[^0-9]/g, ''), 10);
         var recId = (!isNaN(clientPassedNum) && clientPassedNum > 0) ? clientPassedNum : nextCalculatedId;
 
-        // Lecture des en-têtes réels de la feuille et mappage strict (zéro décalage de colonne)
-        var lastCol = Math.max(1, sheet.getLastColumn());
-        var rawHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
-
         function getCuttingField(headerStr) {
           var h = String(headerStr || '')
             .toLowerCase()
@@ -4321,6 +4419,9 @@ function doPost(e) {
 
           // 4. Shift
           if (h.indexOf('shift') !== -1 || h.indexOf('poste') !== -1 || h.indexOf('equipe') !== -1 || h.indexOf('tour') !== -1) return 'SHIFT';
+
+          // 4b. Nombre d'opérateurs (toujours testé avant OPERATEUR)
+          if (isOperatorCountHeaderName(h)) return 'NB_OPERATEURS';
 
           // 5. Opérateur
           if ((h.indexOf('operat') !== -1 || h.indexOf('agent') !== -1 || h.indexOf('nom') !== -1) && h.indexOf('poids') === -1) return 'OPERATEUR';
@@ -4361,13 +4462,15 @@ function doPost(e) {
           return 'OTHER';
         }
 
-        // Ajouter automatiquement Temps_Travail_h et Defect_Kg avant Productivité si absents
+        // Ajouter automatiquement Nb_Operateurs, Temps_Travail_h et Defect_Kg si absents
+        ensureOperatorCountColumnOnSheet(sheet, '#E0E7FF', 'cutting', false);
         ensureWorkTimeColumnOnSheet(sheet, '#E0E7FF', false);
         ensureDefectColumnOnSheet(sheet, '#E0E7FF', false);
-        lastCol = Math.max(1, sheet.getLastColumn());
-        rawHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+        var lastCol = Math.max(1, sheet.getLastColumn());
+        var rawHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
 
         var rowData = [];
+        var nbOpColIdx = -1;
         for (var cIdx = 0; cIdx < rawHeaders.length; cIdx++) {
           var field = getCuttingField(rawHeaders[cIdx]);
           switch (field) {
@@ -4375,6 +4478,7 @@ function doPost(e) {
             case 'DATE': rowData.push(r.date || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd')); break;
             case 'SHIFT': rowData.push(r.shift || 'Matin'); break;
             case 'OPERATEUR': rowData.push(r.nomOperateur || ''); break;
+            case 'NB_OPERATEURS': rowData.push(recNbOps); nbOpColIdx = cIdx; break;
             case 'SIZE': rowData.push(r.size || '1/4"'); break;
             case 'TYPE_CUTT': rowData.push(r.typeCutt || 'Coupe tube'); break;
             case 'POIDS_UN': rowData.push(r.poidsUn); break;
@@ -4392,15 +4496,20 @@ function doPost(e) {
 
         if (rowData.length === 0 || !rowData.some(function(cell) { return cell !== ''; })) {
           rowData = [
-            recId, r.date, r.shift || '', r.nomOperateur, r.size, r.typeCutt || 'Coupe tube',
+            recId, r.date, r.shift || '', r.nomOperateur, recNbOps, r.size, r.typeCutt || 'Coupe tube',
             r.poidsUn, r.productionRefCutt, r.poidsShCutt,
             r.quantiteCutt, recTemps, recDefect, (r.productiviteCutt || 0) + '%', r.notes || '',
             Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss')
           ];
+          nbOpColIdx = 4;
         }
 
         sheet.appendRow(rowData);
-        sheet.getRange(sheet.getLastRow(), 1).setNumberFormat('0').setValue(recId);
+        var appendedCutRow = sheet.getLastRow();
+        sheet.getRange(appendedCutRow, 1).setNumberFormat('0').setValue(recId);
+        if (nbOpColIdx !== -1) {
+          sheet.getRange(appendedCutRow, nbOpColIdx + 1).setNumberFormat('0').setHorizontalAlignment('center').setValue(recNbOps);
+        }
         checkAndAddOperateurToSheet(ss, r.nomOperateur);
       } else if (data.operation === 'Tapring') {
         var prefTap = data.sheetName || '${sheetTapring}';
@@ -4408,14 +4517,15 @@ function doPost(e) {
         var r = data.record || {};
         var recTemps = Math.min(7.25, Number(r.tempsTravail) || 7.25);
         var recDefect = Math.max(0, Number(r.defectKg) || 0);
+        var recNbOps = countOperateursFromText(r.nomOperateur) || (Number(r.nbOperateurs) > 0 ? Math.round(Number(r.nbOperateurs)) : 0);
 
         if (sheet.getLastRow() === 0) {
           sheet.appendRow([
-            'ID', 'Date', 'Shift', 'Nom_Operateur', 'Size (Pouces)',
+            'ID', 'Date', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)',
             'Poids_Un_Kg', 'Production_Ref_Tap_pcs', 'Poids_SH_Tap_Kg',
             'Quantite_Tap_pcs', 'Temps_Travail_h', 'Defect_Kg', 'Productivite_Tap_Pourcent', 'Notes', 'Date_Enregistrement'
           ]);
-          sheet.getRange(1, 1, 1, 14).setFontWeight('bold').setBackground('#D1FAE5');
+          sheet.getRange(1, 1, 1, 15).setFontWeight('bold').setBackground('#D1FAE5');
         }
 
         // Calcul dynamique du prochain ID numérique séquentiel dans la colonne A
@@ -4436,10 +4546,6 @@ function doPost(e) {
         var clientPassedNum = parseInt(String(r.id || '').replace(/[^0-9]/g, ''), 10);
         var recId = (!isNaN(clientPassedNum) && clientPassedNum > 0) ? clientPassedNum : nextCalculatedId;
 
-        // Lecture des en-têtes réels de la feuille et mappage strict (zéro décalage de colonne)
-        var lastCol = Math.max(1, sheet.getLastColumn());
-        var rawHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
-
         function getTapringField(headerStr) {
           var h = String(headerStr || '')
             .toLowerCase()
@@ -4451,6 +4557,7 @@ function doPost(e) {
           if (h.indexOf('dateenr') !== -1 || h.indexOf('horodat') !== -1 || h.indexOf('timestamp') !== -1 || h.indexOf('created') !== -1) return 'CREATED_AT';
           if (h.indexOf('date') !== -1) return 'DATE';
           if (h.indexOf('shift') !== -1 || h.indexOf('poste') !== -1 || h.indexOf('equipe') !== -1 || h.indexOf('tour') !== -1) return 'SHIFT';
+          if (isOperatorCountHeaderName(h)) return 'NB_OPERATEURS';
           if ((h.indexOf('operat') !== -1 || h.indexOf('agent') !== -1 || h.indexOf('nom') !== -1) && h.indexOf('poids') === -1) return 'OPERATEUR';
           if (h.indexOf('size') !== -1 || h.indexOf('diametr') !== -1 || h.indexOf('calibr') !== -1 || h.indexOf('pouce') !== -1) return 'SIZE';
           if (h.indexOf('poidsun') !== -1 || h.indexOf('unitaire') !== -1 || h.indexOf('poidsu') !== -1) return 'POIDS_UN';
@@ -4464,13 +4571,15 @@ function doPost(e) {
           return 'OTHER';
         }
 
-        // Ajouter automatiquement Temps_Travail_h et Defect_Kg avant Productivité si absents
+        // Ajouter automatiquement Nb_Operateurs, Temps_Travail_h et Defect_Kg si absents
+        ensureOperatorCountColumnOnSheet(sheet, '#D1FAE5', 'tapring', false);
         ensureWorkTimeColumnOnSheet(sheet, '#D1FAE5', true);
         ensureDefectColumnOnSheet(sheet, '#D1FAE5', true);
-        lastCol = Math.max(1, sheet.getLastColumn());
-        rawHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+        var lastCol = Math.max(1, sheet.getLastColumn());
+        var rawHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
 
         var rowData = [];
+        var nbOpColIdx = -1;
         for (var cIdx = 0; cIdx < rawHeaders.length; cIdx++) {
           var field = getTapringField(rawHeaders[cIdx]);
           switch (field) {
@@ -4478,6 +4587,7 @@ function doPost(e) {
             case 'DATE': rowData.push(r.date || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd')); break;
             case 'SHIFT': rowData.push(r.shift || 'Matin'); break;
             case 'OPERATEUR': rowData.push(r.nomOperateur || ''); break;
+            case 'NB_OPERATEURS': rowData.push(recNbOps); nbOpColIdx = cIdx; break;
             case 'SIZE': rowData.push(r.size || '1/4"'); break;
             case 'POIDS_UN': rowData.push(r.poidsUn); break;
             case 'REF': rowData.push(r.productionRefTap); break;
@@ -4494,15 +4604,20 @@ function doPost(e) {
 
         if (rowData.length === 0 || !rowData.some(function(cell) { return cell !== ''; })) {
           rowData = [
-            recId, r.date, r.shift || '', r.nomOperateur, r.size,
+            recId, r.date, r.shift || '', r.nomOperateur, recNbOps, r.size,
             r.poidsUn, r.productionRefTap, r.poidsShTap,
             r.quantiteTap, recTemps, recDefect, (r.productiviteTap || 0) + '%', r.notes || '',
             Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss')
           ];
+          nbOpColIdx = 4;
         }
 
         sheet.appendRow(rowData);
-        sheet.getRange(sheet.getLastRow(), 1).setNumberFormat('0').setValue(recId);
+        var appendedTapRow = sheet.getLastRow();
+        sheet.getRange(appendedTapRow, 1).setNumberFormat('0').setValue(recId);
+        if (nbOpColIdx !== -1) {
+          sheet.getRange(appendedTapRow, nbOpColIdx + 1).setNumberFormat('0').setHorizontalAlignment('center').setValue(recNbOps);
+        }
         checkAndAddOperateurToSheet(ss, r.nomOperateur);
       } else if (data.operation === 'Shrinking') {
         var prefShrinkAdd = data.sheetName || '${sheetShrinking}';
@@ -4511,14 +4626,16 @@ function doPost(e) {
         var recLongueur = Math.max(0, Number(r.longueurMetre) || 0);
         var recTemps = Math.min(7.25, Number(r.tempsTravail) || 7.25);
         var recDefect = Math.max(0, Number(r.defect) || 0);
+        var recNbOps = countOperateursFromText(r.nomOperateur) || (Number(r.nbOperateurs) > 0 ? Math.round(Number(r.nbOperateurs)) : 0);
 
         if (sheet.getLastRow() === 0) {
           sheet.appendRow([
-            'ID', 'Date', 'Lot_Welding', 'Shift', 'Nom_Operateur', 'Size (Pouces)', 'Longueur_m',
+            'ID', 'Date', 'Lot_Welding', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)', 'Longueur_m',
             'Quantite_Ref', 'Quantite', 'Heure_Travail_h', 'Defect', 'Productivite_Pourcent', 'Remarques', 'Date_Enregistrement'
           ]);
-          sheet.getRange(1, 1, 1, 14).setFontWeight('bold').setBackground('#E0F2FE');
+          sheet.getRange(1, 1, 1, 15).setFontWeight('bold').setBackground('#E0F2FE');
         } else {
+          ensureOperatorCountColumnOnSheet(sheet, '#E0F2FE', 'shrinking', false);
           ensureShrinkingLengthColumnOnSheet(sheet, '#E0F2FE');
         }
 
@@ -4554,6 +4671,7 @@ function doPost(e) {
           if (h.indexOf('dateenr') !== -1 || h.indexOf('horodat') !== -1 || h.indexOf('timestamp') !== -1 || h.indexOf('created') !== -1) return 'CREATED_AT';
           if (h.indexOf('date') !== -1) return 'DATE';
           if (h.indexOf('shift') !== -1 || h.indexOf('poste') !== -1 || h.indexOf('equipe') !== -1 || h.indexOf('tour') !== -1) return 'SHIFT';
+          if (isOperatorCountHeaderName(h)) return 'NB_OPERATEURS';
           if ((h.indexOf('operat') !== -1 || h.indexOf('agent') !== -1 || h.indexOf('nom') !== -1) && h.indexOf('poids') === -1) return 'OPERATEUR';
           if (h.indexOf('size') !== -1 || h.indexOf('diametr') !== -1 || h.indexOf('calibr') !== -1 || h.indexOf('pouce') !== -1) return 'SIZE';
           if ((h.indexOf('longueur') !== -1 || h.indexOf('metre') !== -1 || h.indexOf('length') !== -1) && h.indexOf('ref') === -1) return 'LONGUEUR_M';
@@ -4567,6 +4685,7 @@ function doPost(e) {
         }
 
         var rowData = [];
+        var nbOpColIdx = -1;
         for (var cIdx = 0; cIdx < rawHeaders.length; cIdx++) {
           var field = getShrinkingField(rawHeaders[cIdx]);
           switch (field) {
@@ -4575,6 +4694,7 @@ function doPost(e) {
             case 'LOT_WELDING': rowData.push(r.lotWelding || ''); break;
             case 'SHIFT': rowData.push(r.shift || 'Matin'); break;
             case 'OPERATEUR': rowData.push(r.nomOperateur || ''); break;
+            case 'NB_OPERATEURS': rowData.push(recNbOps); nbOpColIdx = cIdx; break;
             case 'SIZE': rowData.push(r.size || '1/4"'); break;
             case 'LONGUEUR_M': rowData.push(recLongueur); break;
             case 'REF': rowData.push(r.productionRefShrinking || 10000); break;
@@ -4590,15 +4710,20 @@ function doPost(e) {
 
         if (rowData.length === 0 || !rowData.some(function(cell) { return cell !== ''; })) {
           rowData = [
-            recId, r.date, r.lotWelding || '', r.shift || '', r.nomOperateur, r.size, recLongueur,
+            recId, r.date, r.lotWelding || '', r.shift || '', r.nomOperateur, recNbOps, r.size, recLongueur,
             r.productionRefShrinking || 10000, r.quantiteShrinking || 0, recTemps, recDefect,
             (r.productiviteShrinking || 0) + '%', r.notes || '',
             Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss')
           ];
+          nbOpColIdx = 5;
         }
 
         sheet.appendRow(rowData);
-        sheet.getRange(sheet.getLastRow(), 1).setNumberFormat('0').setValue(recId);
+        var appendedShrinkRow = sheet.getLastRow();
+        sheet.getRange(appendedShrinkRow, 1).setNumberFormat('0').setValue(recId);
+        if (nbOpColIdx !== -1) {
+          sheet.getRange(appendedShrinkRow, nbOpColIdx + 1).setNumberFormat('0').setHorizontalAlignment('center').setValue(recNbOps);
+        }
         // En Shrinking, ne jamais enregistrer une équipe combinée comme un opérateur dans l'onglet Operateurs
         var shrinkOps = String(r.nomOperateur || '').split(/\\s*(?:\\/|\\+|,|;|\\||&)\\s*/g);
         for (var soi = 0; soi < shrinkOps.length; soi++) {
@@ -4766,6 +4891,143 @@ function checkAndAddOperateurToSheet(ss, nomOperateur, matricule, poste, statut)
   }
 }
 
+// Compte le nombre d'opérateurs distincts présents dans une cellule Nom_Operateur (ex: "Ali / Ayoub" -> 2)
+function countOperateursFromText(raw) {
+  var str = String(raw || '').trim();
+  if (!str) return 0;
+  var parts = str
+    .split(/\\s*(?:\\/|\\+|,|;|\\||&)\\s*/g)
+    .map(function(s) { return s.trim(); })
+    .filter(Boolean);
+  var seen = {};
+  var count = 0;
+  for (var i = 0; i < parts.length; i++) {
+    var key = parts[i].toLowerCase();
+    if (!seen[key]) {
+      seen[key] = true;
+      count++;
+    }
+  }
+  return count;
+}
+
+// Reconnaît un en-tête normalisé correspondant à la colonne Nb_Operateurs (évite toute collision avec Nom_Operateur)
+function isOperatorCountHeaderName(h) {
+  return (
+    h.indexOf('nboperat') !== -1 ||
+    h.indexOf('nbroperat') !== -1 ||
+    h.indexOf('nbreoperat') !== -1 ||
+    h.indexOf('nbagent') !== -1 ||
+    ((h.indexOf('nombre') !== -1 || h.indexOf('count') !== -1 || h.indexOf('total') !== -1 || h.indexOf('qte') !== -1 || h.indexOf('quantit') !== -1) &&
+      (h.indexOf('operat') !== -1 || h.indexOf('agent') !== -1)) ||
+    h.indexOf('effectif') !== -1 ||
+    h === 'nbop' ||
+    h === 'nbops' ||
+    h === 'nbrop' ||
+    h === 'nbreop'
+  );
+}
+
+// Ajoute proprement la colonne Nb_Operateurs juste après Nom_Operateur (visible dans Google Sheets uniquement)
+function ensureOperatorCountColumnOnSheet(sheet, bgColor, sheetKind, recalculateAll) {
+  if (!sheet) return { added: false, sheetName: '' };
+  var lastRow = sheet.getLastRow();
+  var lastCol = sheet.getLastColumn();
+
+  if (lastRow === 0 || lastCol === 0) {
+    var defaultHeaders;
+    if (sheetKind === 'shrinking') {
+      defaultHeaders = [
+        'ID', 'Date', 'Lot_Welding', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)', 'Longueur_m',
+        'Quantite_Ref', 'Quantite', 'Heure_Travail_h', 'Defect', 'Productivite_Pourcent', 'Remarques', 'Date_Enregistrement'
+      ];
+    } else if (sheetKind === 'tapring') {
+      defaultHeaders = [
+        'ID', 'Date', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)',
+        'Poids_Un_Kg', 'Production_Ref_Tap_pcs', 'Poids_SH_Tap_Kg',
+        'Quantite_Tap_pcs', 'Temps_Travail_h', 'Defect_Kg', 'Productivite_Tap_Pourcent', 'Notes', 'Date_Enregistrement'
+      ];
+    } else {
+      defaultHeaders = [
+        'ID', 'Date', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)', 'Type_Cutt',
+        'Poids_Un_Kg', 'Production_Ref_Cutt', 'Poids_SH_Cutt_Kg',
+        'Quantite_Cutt_pcs', 'Temps_Travail_h', 'Defect_Kg', 'Productivite_Cutt_Pourcent', 'Notes', 'Date_Enregistrement'
+      ];
+    }
+    sheet.appendRow(defaultHeaders);
+    sheet.getRange(1, 1, 1, defaultHeaders.length).setFontWeight('bold').setBackground(bgColor || '#E0E7FF');
+    return { added: true, sheetName: sheet.getName() };
+  }
+
+  var rawHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  function normH(str) {
+    return String(str || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\\u0300-\\u036f]/g, '')
+      .replace(/[^a-z0-9]/g, '');
+  }
+
+  var nbIdx = rawHeaders.findIndex(function(h) {
+    return isOperatorCountHeaderName(normH(h));
+  });
+
+  var opIdx = rawHeaders.findIndex(function(h) {
+    var nh = normH(h);
+    return !isOperatorCountHeaderName(nh) && (nh.indexOf('operat') !== -1 || nh.indexOf('agent') !== -1 || nh.indexOf('nom') !== -1) && nh.indexOf('poids') === -1;
+  });
+
+  if (nbIdx === -1) {
+    var targetCol = opIdx !== -1 ? (opIdx + 2) : (lastCol + 1);
+    if (opIdx !== -1 && targetCol <= lastCol) {
+      sheet.insertColumnBefore(targetCol);
+    }
+    try {
+      sheet.getRange(1, targetCol, Math.max(1, sheet.getMaxRows()), 1).clearDataValidations();
+    } catch (dvErr) {}
+
+    sheet.getRange(1, targetCol).setValue('Nb_Operateurs').setFontWeight('bold').setBackground(bgColor || '#E0E7FF');
+
+    if (lastRow > 1) {
+      var sampleCols = sheet.getRange(2, 1, lastRow - 1, Math.min(sheet.getLastColumn(), 8)).getValues();
+      var opValues = opIdx !== -1 ? sheet.getRange(2, opIdx + 1, lastRow - 1, 1).getValues() : null;
+      var fillValues = [];
+      for (var r = 0; r < lastRow - 1; r++) {
+        var rowHasData = sampleCols[r].some(function(v) { return v !== '' && v !== null && v !== undefined; });
+        var opCell = opValues ? opValues[r][0] : '';
+        fillValues.push([rowHasData ? countOperateursFromText(opCell) : '']);
+      }
+      sheet.getRange(2, targetCol, lastRow - 1, 1).setValues(fillValues).setNumberFormat('0').setHorizontalAlignment('center');
+    }
+
+    return { added: true, sheetName: sheet.getName(), columnIndex: targetCol };
+  }
+
+  // Si la colonne existe déjà, remplir uniquement les cellules vides (ou recalculer toutes les lignes sur demande)
+  if (lastRow > 1 && opIdx !== -1) {
+    var existingNbVals = sheet.getRange(2, nbIdx + 1, lastRow - 1, 1).getValues();
+    var currentOpVals = sheet.getRange(2, opIdx + 1, lastRow - 1, 1).getValues();
+    var updatedVals = [];
+    var hasChanges = false;
+    for (var ri = 0; ri < lastRow - 1; ri++) {
+      var curOp = String(currentOpVals[ri][0] || '').trim();
+      var curNb = existingNbVals[ri][0];
+      var isBlank = curNb === '' || curNb === null || curNb === undefined;
+      if (curOp && (isBlank || (recalculateAll && Number(curNb) !== countOperateursFromText(curOp)))) {
+        updatedVals.push([countOperateursFromText(curOp)]);
+        hasChanges = true;
+      } else {
+        updatedVals.push([curNb]);
+      }
+    }
+    if (hasChanges) {
+      sheet.getRange(2, nbIdx + 1, lastRow - 1, 1).setValues(updatedVals).setNumberFormat('0').setHorizontalAlignment('center');
+    }
+  }
+
+  return { added: false, sheetName: sheet.getName(), columnIndex: nbIdx + 1 };
+}
+
 // Ajoute proprement la colonne Temps_Travail_h avant la colonne Productivité (ou à la fin) si elle est absente
 function ensureWorkTimeColumnOnSheet(sheet, bgColor, isTapring) {
   if (!sheet) return { added: false, sheetName: '' };
@@ -4775,12 +5037,12 @@ function ensureWorkTimeColumnOnSheet(sheet, bgColor, isTapring) {
   if (lastRow === 0 || lastCol === 0) {
     var defaultHeaders = isTapring
       ? [
-          'ID', 'Date', 'Shift', 'Nom_Operateur', 'Size (Pouces)',
+          'ID', 'Date', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)',
           'Poids_Un_Kg', 'Production_Ref_Tap_pcs', 'Poids_SH_Tap_Kg',
           'Quantite_Tap_pcs', 'Temps_Travail_h', 'Defect_Kg', 'Productivite_Tap_Pourcent', 'Notes', 'Date_Enregistrement'
         ]
       : [
-          'ID', 'Date', 'Shift', 'Nom_Operateur', 'Size (Pouces)', 'Type_Cutt',
+          'ID', 'Date', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)', 'Type_Cutt',
           'Poids_Un_Kg', 'Production_Ref_Cutt', 'Poids_SH_Cutt_Kg',
           'Quantite_Cutt_pcs', 'Temps_Travail_h', 'Defect_Kg', 'Productivite_Cutt_Pourcent', 'Notes', 'Date_Enregistrement'
         ];
@@ -4846,12 +5108,12 @@ function ensureDefectColumnOnSheet(sheet, bgColor, isTapring) {
   if (lastRow === 0 || lastCol === 0) {
     var defaultHeaders = isTapring
       ? [
-          'ID', 'Date', 'Shift', 'Nom_Operateur', 'Size (Pouces)',
+          'ID', 'Date', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)',
           'Poids_Un_Kg', 'Production_Ref_Tap_pcs', 'Poids_SH_Tap_Kg',
           'Quantite_Tap_pcs', 'Temps_Travail_h', 'Defect_Kg', 'Productivite_Tap_Pourcent', 'Notes', 'Date_Enregistrement'
         ]
       : [
-          'ID', 'Date', 'Shift', 'Nom_Operateur', 'Size (Pouces)', 'Type_Cutt',
+          'ID', 'Date', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)', 'Type_Cutt',
           'Poids_Un_Kg', 'Production_Ref_Cutt', 'Poids_SH_Cutt_Kg',
           'Quantite_Cutt_pcs', 'Temps_Travail_h', 'Defect_Kg', 'Productivite_Cutt_Pourcent', 'Notes', 'Date_Enregistrement'
         ];
@@ -4916,7 +5178,7 @@ function ensureShrinkingLengthColumnOnSheet(sheet, bgColor) {
 
   if (lastRow === 0 || lastCol === 0) {
     var defaultHeaders = [
-      'ID', 'Date', 'Lot_Welding', 'Shift', 'Nom_Operateur', 'Size (Pouces)', 'Longueur_m',
+      'ID', 'Date', 'Lot_Welding', 'Shift', 'Nom_Operateur', 'Nb_Operateurs', 'Size (Pouces)', 'Longueur_m',
       'Quantite_Ref', 'Quantite', 'Heure_Travail_h', 'Defect', 'Productivite_Pourcent', 'Remarques', 'Date_Enregistrement'
     ];
     sheet.appendRow(defaultHeaders);

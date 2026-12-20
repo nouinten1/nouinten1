@@ -16,6 +16,7 @@ export interface AdminAuthState {
   mode: 'env' | 'claimed' | 'unconfigured';
   authenticated: boolean;
   expiresAt: number | null;
+  statusLoadFailed?: boolean;
 }
 
 interface AdminAccessGateProps {
@@ -49,7 +50,8 @@ export function AdminAccessGate({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const isSetupMode = !authState.configured || authState.mode === 'unconfigured';
+  const isStatusError = Boolean(authState.statusLoadFailed);
+  const isSetupMode = !isStatusError && (!authState.configured || authState.mode === 'unconfigured');
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -115,6 +117,43 @@ export function AdminAccessGate({
         <span className="text-xs font-medium text-slate-400">
           Vérification de l&apos;autorisation d&apos;accès...
         </span>
+      </div>
+    );
+  }
+
+  if (isStatusError) {
+    return (
+      <div className="bg-slate-900 border border-rose-500/35 rounded-2xl p-6 sm:p-10 shadow-xl shadow-black/35">
+        <div className="max-w-md mx-auto flex flex-col items-center text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/35 text-rose-300 flex items-center justify-center">
+            <AlertCircle className="w-6 h-6" />
+          </div>
+          <h2 className="text-lg font-extrabold text-slate-50">
+            Serveur d&apos;authentification indisponible
+          </h2>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Impossible de vérifier si un mot de passe administrateur est déjà configuré. Le serveur est peut-être en cours de démarrage.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 w-full">
+            <button
+              type="button"
+              onClick={() => void onRefreshStatus()}
+              className="py-2.5 px-5 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl transition-colors"
+            >
+              Réessayer
+            </button>
+            {onCancelBack && (
+              <button
+                type="button"
+                onClick={onCancelBack}
+                className="py-2.5 px-4 text-xs font-semibold text-slate-300 hover:text-white bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-xl transition-colors flex items-center gap-1.5"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>{cancelBackLabel}</span>
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     );
   }
@@ -252,13 +291,28 @@ export function AdminAccessGate({
             </>
           )}
           {isSetupMode && (
-            <p className="text-[11px] text-amber-300/90 leading-relaxed">
-              Note : un mot de passe saisi ici est mémorisé tant que le serveur reste actif. Pour le conserver définitivement après un redémarrage, configurez la variable secrète{' '}
-              <code className="px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-200 font-mono">
-                ADMIN_ACCESS_PASSWORD
-              </code>
-              .
-            </p>
+            <div className="text-[11px] text-amber-200/95 leading-relaxed bg-amber-500/10 border border-amber-500/25 rounded-lg p-3 text-left space-y-1.5">
+              <p className="font-semibold text-amber-300">
+                Pourquoi cet écran s&apos;affiche-t-il après un redémarrage ?
+              </p>
+              <p className="text-slate-300">
+                Sans la variable d&apos;environnement serveur{' '}
+                <code className="px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-200 font-mono">
+                  ADMIN_ACCESS_PASSWORD
+                </code>
+                , le mot de passe saisi ici est effacé dès que le serveur redémarre ou se met en veille (fréquent sur Render gratuit).
+              </p>
+              <p className="text-slate-300">
+                Ajoutez <strong className="text-amber-200">ADMIN_ACCESS_PASSWORD</strong> une seule fois dans les paramètres d&apos;environnement de votre hébergeur (Render → <em>Environment</em>) pour qu&apos;on ne vous demande plus que votre mot de passe habituel.
+              </p>
+              <button
+                type="button"
+                onClick={() => void onRefreshStatus()}
+                className="text-amber-300 hover:text-amber-200 underline font-semibold pt-0.5"
+              >
+                Variable déjà ajoutée ? Revérifier maintenant
+              </button>
+            </div>
           )}
         </div>
       </div>

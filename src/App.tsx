@@ -132,6 +132,7 @@ export default function App() {
     mode: 'unconfigured',
     authenticated: false,
     expiresAt: null,
+    statusLoadFailed: false,
   });
   const [isCheckingAdminAuth, setIsCheckingAdminAuth] = useState<boolean>(true);
 
@@ -212,13 +213,22 @@ export default function App() {
             mode: data.mode || 'unconfigured',
             authenticated: isAuth,
             expiresAt: isAuth ? data.expiresAt ?? null : null,
+            statusLoadFailed: false,
           });
+        } else {
+          setAdminAuthState((prev) => ({
+            ...prev,
+            authenticated: false,
+            expiresAt: null,
+            statusLoadFailed: true,
+          }));
         }
       } catch {
         setAdminAuthState((prev) => ({
           ...prev,
           authenticated: false,
           expiresAt: null,
+          statusLoadFailed: true,
         }));
       } finally {
         setIsCheckingAdminAuth(false);
@@ -235,6 +245,7 @@ export default function App() {
         mode,
         authenticated: true,
         expiresAt,
+        statusLoadFailed: false,
       });
     },
     []

@@ -38,6 +38,7 @@ import {
   sanitizeDefectKg,
   sanitizeShrinkingDefect,
   sanitizeLongueurMetre,
+  getShrinkingLengths,
   formatWeightKg,
   parseShrinkingOperateurs,
   formatShrinkingOperateurs,
@@ -72,6 +73,7 @@ export function KPIDashboard({
     dateFin: '',
     operations: [],
     sizes: [],
+    longueurs: [],
     nomOperateurs: [],
   });
 
@@ -222,22 +224,49 @@ export function KPIDashboard({
     });
   }, [parametres, scopedRecordsByOperation]);
 
-  // Nettoyer automatiquement les tailles/opérateurs sélectionnés qui ne concernent pas les opérations filtrées
+  // Longueurs (m) Shrinking filtrées selon l'opération et la période choisies
+  const longueurOptions = useMemo(() => {
+    const { scopedShrinking, isScoped } = scopedRecordsByOperation;
+    const lengthsSet = new Set<number>(isScoped ? [] : getShrinkingLengths());
+    scopedShrinking.forEach((r) => {
+      const len = sanitizeLongueurMetre(r.longueurMetre);
+      if (len > 0) lengthsSet.add(len);
+    });
+
+    return Array.from(lengthsSet)
+      .sort((a, b) => a - b)
+      .map((len) => ({
+        value: String(len),
+        label: `${len} m`,
+        dotColor: '#38bdf8',
+      }));
+  }, [scopedRecordsByOperation]);
+
+  // Nettoyer automatiquement les tailles/longueurs/opérateurs sélectionnés qui ne concernent pas les opérations filtrées
   useEffect(() => {
     const validSizes = new Set(sizeOptions.map((o) => o.value));
+    const validLongueurs = new Set(longueurOptions.map((o) => o.value));
     const validOps = new Set(allOperatorOptions.map((o) => o.value));
     setFilters((prev) => {
+      const currentLongueurs = prev.longueurs || [];
       const nextSizes = prev.sizes.filter((s) => validSizes.has(s));
+      const nextLongueurs = currentLongueurs.filter((l) => validLongueurs.has(l));
       const nextOps = prev.nomOperateurs.filter((op) => validOps.has(op));
       if (
         nextSizes.length === prev.sizes.length &&
+        nextLongueurs.length === currentLongueurs.length &&
         nextOps.length === prev.nomOperateurs.length
       ) {
         return prev;
       }
-      return { ...prev, sizes: nextSizes, nomOperateurs: nextOps };
+      return {
+        ...prev,
+        sizes: nextSizes,
+        longueurs: nextLongueurs,
+        nomOperateurs: nextOps,
+      };
     });
-  }, [sizeOptions, allOperatorOptions]);
+  }, [sizeOptions, longueurOptions, allOperatorOptions]);
 
   // Table active tab & search
   const [activeTableTab, setActiveTableTab] = useState<'all' | 'cutting' | 'tapring' | 'shrinking'>('all');
@@ -292,6 +321,7 @@ export function KPIDashboard({
       typeCutt?: string;
       lotWeldings?: string[];
       lotCount?: number;
+      longueursList?: number[];
       longueurMetre: number | null;
       poidsUn: number | null;
       poidsSh: number | null;
@@ -350,7 +380,8 @@ export function KPIDashboard({
         sizesList: s.sizes,
         lotWeldings: s.lotWeldings,
         lotCount: s.lotCount,
-        longueurMetre: s.longueurTotale,
+        longueursList: s.longueurs,
+        longueurMetre: null,
         poidsUn: null,
         poidsSh: null,
         quantite: s.quantiteShift,
@@ -647,7 +678,9 @@ export function KPIDashboard({
         : r.operationName === 'Shrinking'
         ? (r.lotWeldings && r.lotWeldings.length > 0 ? r.lotWeldings.join(', ') : `${r.lotCount || 0} lots`)
         : 'N/A',
-      r.longueurMetre ?? 'N/A',
+      r.longueursList && r.longueursList.length > 0
+        ? r.longueursList.map((l) => `${l} m`).join(', ')
+        : 'N/A',
       r.poidsUn ?? 'N/A',
       r.poidsSh ?? 'N/A',
       r.quantite,
@@ -691,7 +724,9 @@ export function KPIDashboard({
         : r.operationName === 'Shrinking'
         ? (r.lotWeldings && r.lotWeldings.length > 0 ? r.lotWeldings.join(', ') : `${r.lotCount || 0} lots`)
         : 'N/A',
-      r.longueurMetre ?? 'N/A',
+      r.longueursList && r.longueursList.length > 0
+        ? r.longueursList.map((l) => `${l} m`).join(', ')
+        : 'N/A',
       r.poidsUn ?? 'N/A',
       r.poidsSh ?? 'N/A',
       r.quantite,
@@ -775,6 +810,7 @@ export function KPIDashboard({
                 dateFin: '',
                 operations: [],
                 sizes: [],
+                longueurs: [],
                 nomOperateurs: [],
               })
             }
@@ -827,7 +863,7 @@ export function KPIDashboard({
         </div>
 
         {/* Filters Controls Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 pt-2">
           <div>
             <label className="block text-[11px] font-semibold text-slate-400 mb-1">
               Date Début
@@ -876,6 +912,14 @@ export function KPIDashboard({
           />
 
           <MultiSelectDropdown
+            label="Longueur (multi-choix)"
+            allLabel="Toutes les longueurs"
+            options={longueurOptions}
+            selectedValues={filters.longueurs || []}
+            onChange={(next) => setFilters((prev) => ({ ...prev, longueurs: next }))}
+          />
+
+          <MultiSelectDropdown
             label="Opérateur (multi-choix)"
             allLabel="Tous les opérateurs"
             options={allOperatorOptions}
@@ -891,6 +935,7 @@ export function KPIDashboard({
 
         {(filters.operations.length > 0 ||
           filters.sizes.length > 0 ||
+          (filters.longueurs && filters.longueurs.length > 0) ||
           filters.nomOperateurs.length > 0) && (
           <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5 text-[11px]">
             <span className="text-slate-400 font-semibold mr-1">Sélection active :</span>
@@ -923,6 +968,22 @@ export function KPIDashboard({
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-500/15 text-violet-200 border border-violet-500/35 hover:bg-violet-500/25 font-mono font-bold"
               >
                 <span>{sz}</span>
+                <X className="w-3 h-3" />
+              </button>
+            ))}
+            {(filters.longueurs || []).map((len) => (
+              <button
+                key={`len-${len}`}
+                type="button"
+                onClick={() =>
+                  setFilters((prev) => ({
+                    ...prev,
+                    longueurs: (prev.longueurs || []).filter((v) => v !== len),
+                  }))
+                }
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-200 border border-sky-500/35 hover:bg-sky-500/25 font-mono font-bold"
+              >
+                <span>{len} m</span>
                 <X className="w-3 h-3" />
               </button>
             ))}
@@ -1712,9 +1773,14 @@ export function KPIDashboard({
                 <th className="py-3 px-3 whitespace-nowrap">Opération</th>
                 <th className="py-3 px-3 whitespace-nowrap">Opérateur</th>
                 <th className="py-3 px-3 whitespace-nowrap">Size (Pouces)</th>
-                <th className="py-3 px-3 text-right whitespace-nowrap">
-                  {activeTableTab === 'shrinking' ? 'Longueur' : 'Poids_SH (Kg)'}
+                <th className="py-3 px-3 text-right whitespace-nowrap min-w-[82px]">
+                  Longueur
                 </th>
+                {activeTableTab !== 'shrinking' && (
+                  <th className="py-3 px-3 text-right whitespace-nowrap">
+                    Poids_SH (Kg)
+                  </th>
+                )}
                 <th className="py-3 px-3 text-right whitespace-nowrap">
                   {activeTableTab === 'shrinking' ? 'Quantité_shift (pcs)' : 'Quantité (pcs)'}
                 </th>
@@ -1794,11 +1860,35 @@ export function KPIDashboard({
                         <SizeBadge size={r.sizesList?.[0] || r.size} sizeStyle="sm" />
                       )}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap font-medium text-slate-200 tabular-nums">
-                      {activeTableTab === 'shrinking'
-                        ? (r.longueurMetre !== null ? `${r.longueurMetre} m` : '-')
-                        : (r.poidsSh !== null ? formatWeightKg(Number(r.poidsSh)) : '-')}
+                    <td
+                      className={`py-2.5 px-3 text-right font-mono font-medium tabular-nums min-w-[82px] ${
+                        r.longueursList && r.longueursList.length > 0
+                          ? 'text-sky-300'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      {r.longueursList && r.longueursList.length > 1 ? (
+                        <div className="flex flex-wrap justify-end gap-1">
+                          {r.longueursList.map((len) => (
+                            <span
+                              key={len}
+                              className="inline-block px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-200 text-[11px] font-semibold whitespace-nowrap"
+                            >
+                              {len} m
+                            </span>
+                          ))}
+                        </div>
+                      ) : r.longueursList && r.longueursList.length === 1 ? (
+                        <span className="whitespace-nowrap">{r.longueursList[0]} m</span>
+                      ) : (
+                        '-'
+                      )}
                     </td>
+                    {activeTableTab !== 'shrinking' && (
+                      <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap font-medium text-slate-200 tabular-nums">
+                        {r.poidsSh !== null ? formatWeightKg(Number(r.poidsSh)) : '-'}
+                      </td>
+                    )}
                     <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap font-extrabold text-white tabular-nums">
                       {Number(r.quantite).toLocaleString('fr-FR')}
                     </td>

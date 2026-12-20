@@ -106,7 +106,9 @@ function saveClaimedCredentialsAtomic(creds: StoredAdminCredentials, allowOverwr
     if (!allowOverwrite) {
       fs.writeFileSync(CREDENTIALS_FILE, serialized, { flag: 'wx', mode: 0o600 });
     } else {
-      fs.writeFileSync(CREDENTIALS_FILE, serialized, { mode: 0o600 });
+      const tmpFile = `${CREDENTIALS_FILE}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmpFile, serialized, { mode: 0o600 });
+      fs.renameSync(tmpFile, CREDENTIALS_FILE);
     }
   } catch (err: any) {
     if (!allowOverwrite && err?.code === 'EEXIST') {

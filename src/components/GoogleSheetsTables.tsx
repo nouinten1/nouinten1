@@ -144,6 +144,7 @@ export function GoogleSheetsTables({
     mode: 'unconfigured',
     authenticated: false,
     expiresAt: null,
+    statusLoadFailed: true,
   };
 
   const handleSelectTab = (tab: 'parametres' | 'cutting' | 'tapring' | 'shrinking' | 'operateurs_types') => {
@@ -547,7 +548,7 @@ export function GoogleSheetsTables({
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
-              {fallbackAuthState.mode === 'claimed' && (
+              {fallbackAuthState.mode === 'claimed' ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -559,6 +560,14 @@ export function GoogleSheetsTables({
                   <KeyRound className="w-3.5 h-3.5 text-amber-400" />
                   <span>{isChangingPassword ? 'Fermer' : 'Changer le mot de passe'}</span>
                 </button>
+              ) : (
+                <span
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-300 bg-slate-900/80 border border-slate-700/80"
+                  title="Pour changer ce mot de passe, mettez à jour la variable ADMIN_ACCESS_PASSWORD dans les paramètres de votre hébergeur."
+                >
+                  <KeyRound className="w-3 h-3 text-emerald-400" />
+                  <span>Mot de passe fixé par variable serveur</span>
+                </span>
               )}
               {onAdminLock && (
                 <button

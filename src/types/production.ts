@@ -74,6 +74,7 @@ export interface ShrinkingShiftSummary {
   sizes: string[];
   lotWeldings: string[];
   lotCount: number;
+  longueurs: number[];
   longueurTotale: number;
   quantiteShift: number;
   quantiteRef: number;
@@ -93,6 +94,7 @@ export interface DashboardFilters {
   dateFin: string;
   operations: OperationType[]; // [] = Toutes les opérations
   sizes: string[]; // [] = Toutes les tailles
+  longueurs?: string[]; // [] = Toutes les longueurs (Shrinking)
   nomOperateurs: string[]; // [] = Tous les opérateurs
 }
 

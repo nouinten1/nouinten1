@@ -505,13 +505,14 @@ export function LinkExistingSheetModal({
       tested: false,
       loading: true,
       success: false,
-      message: 'Ajout des colonnes Temps_Travail_h & Defect_Kg dans Google Sheets...',
+      message: 'Ajout des colonnes Temps_Travail_h, Defect_Kg & Nb_Operateurs dans Google Sheets...',
     });
 
     try {
       const res = await ensureProductionColumnsInGoogleSheetWebhook(cleanUrl, {
         cutting: sheetNameCutting.trim() || 'Production_Cutting',
         tapring: sheetNameTapring.trim() || 'Production_Tapring',
+        shrinking: sheetNameShrinking.trim() || 'Shrinking',
       });
       setTestStatus({
         tested: true,
@@ -720,16 +721,30 @@ export function LinkExistingSheetModal({
         firstLine.includes('id');
       const dataRows: string[][] = lines.slice(hasHeader ? 1 : 0);
 
+      const looksLikeSizeCell = (val: string) => /["'″]|mm|\b\d+\/\d+\b/i.test(String(val || '').trim());
+      const stripInlineNbOpCol = (rows: string[][], candidateIdx: number): string[][] => {
+        if (
+          rows.length > 0 &&
+          rows[0].length > candidateIdx + 1 &&
+          /^\d{1,2}$/.test(String(rows[0][candidateIdx] || '').trim()) &&
+          looksLikeSizeCell(rows[0][candidateIdx + 1])
+        ) {
+          return rows.map((r) => r.filter((_, idx) => idx !== candidateIdx));
+        }
+        return rows;
+      };
+
       if (importTarget === 'cutting' && onImportCuttingRecords) {
         let inputRows = lines;
         if (!hasHeader) {
-          const colCount = lines[0].length;
-          const col10Num = parseFloat(String(lines[0][10] || '').replace(',', '.'));
-          const col11Str = String(lines[0][11] || '');
+          const normalizedLines = stripInlineNbOpCol(stripInlineNbOpCol(lines, 4), 3);
+          const colCount = normalizedLines[0].length;
+          const col10Num = parseFloat(String(normalizedLines[0][10] || '').replace(',', '.'));
+          const col11Str = String(normalizedLines[0][11] || '');
           const col11Num = parseFloat(col11Str.replace(',', '.'));
           const looksLikeTempsInCol10 =
             colCount >= 12 &&
-            !String(lines[0][10] || '').includes('%') &&
+            !String(normalizedLines[0][10] || '').includes('%') &&
             !isNaN(col10Num) &&
             col10Num > 0 &&
             col10Num <= 7.25;
@@ -739,7 +754,7 @@ export function LinkExistingSheetModal({
             !col11Str.includes('%') &&
             !isNaN(col11Num) &&
             col11Num >= 0 &&
-            String(lines[0][12] || '').includes('%');
+            String(normalizedLines[0][12] || '').includes('%');
           const dummyHeader =
             colCount >= 14 || looksLikeDefectInCol11
               ? ['ID', 'Date', 'Shift', 'Nom_Operateur', 'Size', 'Type_Cutt', 'Poids_Un_Kg', 'Production_Ref_Cutt', 'Poids_SH_Cutt_Kg', 'Quantite_Cutt', 'Temps_Travail_h', 'Defect_Kg', 'Productivite_Cutt', 'Notes']
@@ -748,7 +763,7 @@ export function LinkExistingSheetModal({
               : colCount >= 11
               ? ['ID', 'Date', 'Shift', 'Nom_Operateur', 'Size', 'Type_Cutt', 'Poids_Un_Kg', 'Production_Ref_Cutt', 'Poids_SH_Cutt_Kg', 'Quantite_Cutt', 'Productivite_Cutt', 'Notes']
               : ['Date', 'Shift', 'Nom_Operateur', 'Size', 'Type_Cutt', 'Poids_Un_Kg', 'Production_Ref_Cutt', 'Poids_SH_Cutt_Kg', 'Quantite_Cutt', 'Productivite_Cutt', 'Notes'];
-          inputRows = [dummyHeader, ...lines];
+          inputRows = [dummyHeader, ...normalizedLines];
         }
 
         const parsed = rowsToCuttingRecords(inputRows);
@@ -763,13 +778,14 @@ export function LinkExistingSheetModal({
       } else if (importTarget === 'tapring' && onImportTapringRecords) {
         let inputRows = lines;
         if (!hasHeader) {
-          const colCount = lines[0].length;
-          const col9Num = parseFloat(String(lines[0][9] || '').replace(',', '.'));
-          const col10Str = String(lines[0][10] || '');
+          const normalizedLines = stripInlineNbOpCol(stripInlineNbOpCol(lines, 4), 3);
+          const colCount = normalizedLines[0].length;
+          const col9Num = parseFloat(String(normalizedLines[0][9] || '').replace(',', '.'));
+          const col10Str = String(normalizedLines[0][10] || '');
           const col10Num = parseFloat(col10Str.replace(',', '.'));
           const looksLikeTempsInCol9 =
             colCount >= 11 &&
-            !String(lines[0][9] || '').includes('%') &&
+            !String(normalizedLines[0][9] || '').includes('%') &&
             !isNaN(col9Num) &&
             col9Num > 0 &&
             col9Num <= 7.25;
@@ -779,7 +795,7 @@ export function LinkExistingSheetModal({
             !col10Str.includes('%') &&
             !isNaN(col10Num) &&
             col10Num >= 0 &&
-            String(lines[0][11] || '').includes('%');
+            String(normalizedLines[0][11] || '').includes('%');
           const dummyHeader =
             colCount >= 13 || looksLikeDefectInCol10
               ? ['ID', 'Date', 'Shift', 'Nom_Operateur', 'Size', 'Poids_Un_Kg', 'Production_Ref_Tap', 'Poids_SH_Tap_Kg', 'Quantite_Tap', 'Temps_Travail_h', 'Defect_Kg', 'Productivite_Tap', 'Notes']
@@ -788,7 +804,7 @@ export function LinkExistingSheetModal({
               : colCount >= 10
               ? ['ID', 'Date', 'Shift', 'Nom_Operateur', 'Size', 'Poids_Un_Kg', 'Production_Ref_Tap', 'Poids_SH_Tap_Kg', 'Quantite_Tap', 'Productivite_Tap', 'Notes']
               : ['Date', 'Shift', 'Nom_Operateur', 'Size', 'Poids_Un_Kg', 'Production_Ref_Tap', 'Poids_SH_Tap_Kg', 'Quantite_Tap', 'Productivite_Tap', 'Notes'];
-          inputRows = [dummyHeader, ...lines];
+          inputRows = [dummyHeader, ...normalizedLines];
         }
 
         const parsed = rowsToTapringRecords(inputRows);
@@ -803,8 +819,9 @@ export function LinkExistingSheetModal({
       } else if (importTarget === 'shrinking' && onImportShrinkingRecords) {
         let inputRows = lines;
         if (!hasHeader) {
-          const colCount = lines[0].length;
-          const firstCell = String(lines[0][0] || '').trim();
+          const normalizedLines = stripInlineNbOpCol(stripInlineNbOpCol(lines, 5), 4);
+          const colCount = normalizedLines[0].length;
+          const firstCell = String(normalizedLines[0][0] || '').trim();
           const firstColLooksLikeDate =
             /^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/.test(firstCell) ||
             /^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}$/.test(firstCell);
@@ -814,8 +831,8 @@ export function LinkExistingSheetModal({
           if (hasIdCol) {
             const looksLikeLengthWithId =
               colCount >= 13 ||
-              (!String(lines[0][10] || '').includes('%') &&
-                String(lines[0][11] || '').includes('%'));
+              (!String(normalizedLines[0][10] || '').includes('%') &&
+                String(normalizedLines[0][11] || '').includes('%'));
             dummyHeader = looksLikeLengthWithId
               ? ['ID', 'Date', 'Lot_Welding', 'Shift', 'Nom_Operateur', 'Size', 'Longueur_m', 'Quantite_Ref', 'Quantite', 'Heure_Travail_h', 'Defect', 'Productivite_Pourcent', 'Remarques']
               : ['ID', 'Date', 'Lot_Welding', 'Shift', 'Nom_Operateur', 'Size', 'Quantite_Ref', 'Quantite', 'Heure_Travail_h', 'Defect', 'Productivite_Pourcent', 'Remarques'];
@@ -823,13 +840,13 @@ export function LinkExistingSheetModal({
             const looksLikeLengthNoId =
               colCount >= 12 ||
               (colCount >= 11 &&
-                !String(lines[0][9] || '').includes('%') &&
-                String(lines[0][10] || '').includes('%'));
+                !String(normalizedLines[0][9] || '').includes('%') &&
+                String(normalizedLines[0][10] || '').includes('%'));
             dummyHeader = looksLikeLengthNoId
               ? ['Date', 'Lot_Welding', 'Shift', 'Nom_Operateur', 'Size', 'Longueur_m', 'Quantite_Ref', 'Quantite', 'Heure_Travail_h', 'Defect', 'Productivite_Pourcent', 'Remarques']
               : ['Date', 'Lot_Welding', 'Shift', 'Nom_Operateur', 'Size', 'Quantite_Ref', 'Quantite', 'Heure_Travail_h', 'Defect', 'Productivite_Pourcent', 'Remarques'];
           }
-          inputRows = [dummyHeader, ...lines];
+          inputRows = [dummyHeader, ...normalizedLines];
         }
 
         const parsed = rowsToShrinkingRecords(inputRows);
@@ -1443,7 +1460,7 @@ export function LinkExistingSheetModal({
                   <ul className="mt-1.5 space-y-1 list-disc list-inside text-blue-200 font-medium">
                     <li>Changement des <strong className="text-blue-100">Poids Unitaires (Kg)</strong> et cadences de référence dans <code className="px-1 py-0.5 rounded bg-slate-950 border border-slate-800 text-blue-300 font-mono">Parametres_Production</code></li>
                     <li>Ajout et modification des <strong className="text-blue-100">Opérateurs</strong> et des <strong className="text-blue-100">Types de Coupe</strong></li>
-                    <li>Enregistrement des lots de <strong className="text-blue-100">Cutting_12cm</strong>, <strong className="text-blue-100">Tapring</strong> et <strong className="text-sky-200">Shrinking</strong> (création automatique de la feuille <code className="px-1 py-0.5 rounded bg-slate-950 border border-slate-800 text-sky-300 font-mono">Shrinking</code>)</li>
+                    <li>Enregistrement des lots de <strong className="text-blue-100">Cutting_12cm</strong>, <strong className="text-blue-100">Tapring</strong> et <strong className="text-sky-200">Shrinking</strong> (avec ajout automatique de la colonne <code className="px-1 py-0.5 rounded bg-slate-950 border border-slate-800 text-sky-300 font-mono">Nb_Operateurs</code> uniquement dans Google Sheets)</li>
                   </ul>
                   <p className="mt-1.5 text-[11px] text-blue-300/90">
                     🔒 <strong className="text-blue-200">Zéro accès externe :</strong> C'est votre propre compte Google qui exécute la macro. L'application ne possède aucun mot de passe ni accès à votre Drive.
@@ -1558,10 +1575,10 @@ export function LinkExistingSheetModal({
                     onClick={handleAddWorkTimeColumnNow}
                     disabled={testStatus.loading || !webhookUrl.trim()}
                     className="px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition-colors disabled:opacity-50 flex items-center gap-1.5 shrink-0 shadow-sm shadow-indigo-950/50"
-                    title="Insérer immédiatement les colonnes Temps_Travail_h et Defect_Kg dans Production_Cutting et Production_Tapring"
+                    title="Insérer immédiatement les colonnes Temps_Travail_h, Defect_Kg et Nb_Operateurs dans vos feuilles Google Sheets"
                   >
                     <Clock className="w-3.5 h-3.5" />
-                    <span>Ajouter colonnes Temps & Defect</span>
+                    <span>Ajouter colonnes Sheets</span>
                   </button>
                 </div>
 
